@@ -32,7 +32,10 @@ def listar_archivos_ruta_item(ruta_item_id: int) -> RutaItemArchivosListOut:
     Errores:
         RutaItemAccessError: scope inspector.
     """
-    assert_current_user_can_access_ruta_item(int(ruta_item_id))
+    assert_current_user_can_access_ruta_item(
+        int(ruta_item_id),
+        allow_actuacion_assignment=True,
+    )
     rows = (
         db.session.query(RutaItemArchivo, Archivo)
         .join(Archivo, Archivo.id == RutaItemArchivo.archivo_id)

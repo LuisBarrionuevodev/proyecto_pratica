@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from app.domains.usuarios.security.decorators import resolve_user_from_identity
 from app.domains.usuarios.services.inspector_link_service import INSPECTOR_ROLE
-from app.domains.usuarios.services.inspector_query_scope import scope_ruta_items_to_inspector
+from app.domains.usuarios.services.inspector_query_scope import (
+    inspector_assigned_to_ruta_item_actuacion,
+    scope_ruta_items_to_inspector,
+)
 from app.models import RutaItem
 
 
@@ -17,18 +20,27 @@ class RutaItemAccessError(Exception):
 RUTA_ITEM_FORBIDDEN_DETAIL = "No tiene permisos para acceder a este trabajo."
 
 
-def assert_current_user_can_access_ruta_item(ruta_item_id: int) -> RutaItem:
+def assert_current_user_can_access_ruta_item(
+    ruta_item_id: int,
+    *,
+    allow_actuacion_assignment: bool = False,
+) -> RutaItem:
     """
     Verifica que el usuario autenticado pueda operar sobre el ``RutaItem``.
 
+    El Inspector entra por el grupo de ruta. Con ``allow_actuacion_assignment`` también
+    si participa de la actuación anclada al ítem (``actuaciones_inspector``), sin
+    agregarlo al grupo. Admin/usuario no se filtran aquí.
+
     Parámetros:
         ruta_item_id: id del ítem de ruta.
+        allow_actuacion_assignment: True en media de esa actuación; False en Completar trabajo.
 
     Retorno:
         ``RutaItem`` activo si el acceso está permitido.
 
     Errores:
-        RutaItemAccessError: 401 sin sesión; 404 inexistente; 403 Inspector fuera de grupo.
+        RutaItemAccessError: 401 sin sesión; 404 inexistente; 403 Inspector fuera de alcance.
     """
     user = resolve_user_from_identity()
     if user is None or not user.is_active:
@@ -47,11 +59,16 @@ def assert_current_user_can_access_ruta_item(ruta_item_id: int) -> RutaItem:
                 "La cuenta no tiene un inspector vinculado.",
                 status_code=403,
             )
+        iid = int(user.inspector_id)
         scoped = scope_ruta_items_to_inspector(
             RutaItem.query.filter(RutaItem.id == int(ruta_item_id)),
-            int(user.inspector_id),
+            iid,
         ).first()
         if scoped is None:
-            raise RutaItemAccessError(RUTA_ITEM_FORBIDDEN_DETAIL, status_code=403)
+            if not (
+                allow_actuacion_assignment
+                and inspector_assigned_to_ruta_item_actuacion(item, iid)
+            ):
+                raise RutaItemAccessError(RUTA_ITEM_FORBIDDEN_DETAIL, status_code=403)
 
     return item

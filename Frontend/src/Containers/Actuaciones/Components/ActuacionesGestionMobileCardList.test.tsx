@@ -61,4 +61,23 @@ describe("ActuacionesGestionMobileCardList inspector", () => {
     expect(html).not.toContain("Imprimir");
     expect(html).not.toContain("Ver / editar");
   });
+
+  it("oculta Cargar más fotos si la fila no tiene ítem de ruta", () => {
+    const html = renderToStaticMarkup(
+      <ThemeProvider theme={theme}>
+        <ActuacionesGestionMobileCardList
+          rows={[{ ...row, ruta_item_id: null }]}
+          loading={false}
+          inspectorSelfService
+          onOpenDetalle={vi.fn()}
+          onOpenInspectorEdit={vi.fn()}
+          onOpenInspectorFotos={vi.fn()}
+          onOpenInspectorVerTrabajo={vi.fn()}
+        />
+      </ThemeProvider>
+    );
+    expect(html).toContain("Editar datos");
+    expect(html).not.toContain("Cargar más fotos");
+    expect(html).toContain("Ver trabajo");
+  });
 });

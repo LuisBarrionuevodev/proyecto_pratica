@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { useCallback, useRef, useState } from "react";
-import { Box } from "@mui/material";
+import { Box, CircularProgress, Typography } from "@mui/material";
 import type { IActuacionListItem } from "../../../api/actuacionesListApi";
 import { useAppFeedback } from "../../../components/feedback";
 import {
@@ -19,6 +19,7 @@ import {
   CrudGlassDialog,
 } from "../../../components/crudDialog";
 import { formatCrudDialogOtReference } from "../../../components/crudDialog/crudDialogReference";
+import { MENSAJE_FOTOS_SIN_RUTA_ITEM } from "../utils/actuacionInspectorPhotoAccess";
 
 export type InspectorCargarFotosDialogProps = {
   open: boolean;
@@ -110,7 +111,7 @@ export function InspectorCargarFotosDialog({
             loading={detailLoading || uploadBusy}
             saveLabel={manualMediaSavePrimaryLabel(queueStats.uploadable, queueStats.hasRetryable)}
             onSave={() => void handleGuardarFotos()}
-            saveDisabled={uploadBusy || rutaItemId == null}
+            saveDisabled={detailLoading || uploadBusy || rutaItemId == null}
             extraActions={
               <AppButton dsVariant="ghost" dsSize="sm" onClick={tryClose} disabled={uploadBusy}>
                 Volver
@@ -120,20 +121,30 @@ export function InspectorCargarFotosDialog({
         }
       >
         <Box sx={{ position: "relative" }}>
-          <MediaUploadPanelErrorBoundary
-            resetKey={rutaItemId ?? draft.id}
-            rutaItemId={rutaItemId}
-            onClosePanel={tryClose}
-          >
-            <ActuacionMediaGallery
-              ref={galleryRef}
+          {detailLoading ? (
+            <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
+              <CircularProgress size={28} />
+            </Box>
+          ) : rutaItemId == null ? (
+            <Typography variant="body2" sx={{ py: 2 }}>
+              {MENSAJE_FOTOS_SIN_RUTA_ITEM}
+            </Typography>
+          ) : (
+            <MediaUploadPanelErrorBoundary
+              resetKey={rutaItemId}
               rutaItemId={rutaItemId}
-              readOnly={false}
-              hideTitle
-              manualSave
-              onQueueStatsChange={setQueueStats}
-            />
-          </MediaUploadPanelErrorBoundary>
+              onClosePanel={tryClose}
+            >
+              <ActuacionMediaGallery
+                ref={galleryRef}
+                rutaItemId={rutaItemId}
+                readOnly={false}
+                hideTitle
+                manualSave
+                onQueueStatsChange={setQueueStats}
+              />
+            </MediaUploadPanelErrorBoundary>
+          )}
         </Box>
       </CrudGlassDialog>
 

@@ -1580,6 +1580,36 @@ describe("ActuacionDetalleDialog", () => {
     expect(html).not.toContain("Imprimir");
   });
 
+  it("Inspector Mis trabajos: sin policy de fotos no muestra Cargar más fotos", () => {
+    const html = render(
+      <ActuacionDetalleDialog
+        open
+        disablePortal
+        draft={{
+          ...baseRow,
+          ruta_item_id: null,
+          ui_policy: {
+            mostrar_solicitud_carnet_manipulador: false,
+            mostrar_subsanacion_notificacion: false,
+            puede_editar_seguimiento: false,
+            puede_editar_datos_propios: true,
+            puede_gestionar_fotos_propias: false,
+          },
+        }}
+        fieldErrors={{}}
+        saving={false}
+        catalogs={catalogs}
+        readOnlyColumns={[]}
+        inspectorSelfService
+        onClose={() => undefined}
+        onDraftChange={() => undefined}
+        onSave={() => undefined}
+      />
+    );
+    expect(html).toContain("Editar datos");
+    expect(html).not.toContain("Cargar más fotos");
+  });
+
   it("Inspector Ver trabajo: solo lectura sin acciones de edición ni carga", () => {
     const html = render(
       <ActuacionDetalleDialog

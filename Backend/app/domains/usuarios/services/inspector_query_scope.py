@@ -56,3 +56,23 @@ def scope_actuaciones_to_inspector(query, inspector_id: int):
             )
         )
     )
+
+
+def inspector_assigned_to_ruta_item_actuacion(ruta_item: RutaItem, inspector_id: int) -> bool:
+    """
+    True si el inspector participa de la actuación anclada al ítem (``actuaciones_inspector`` activo).
+
+    No consulta el grupo de ruta ni lo modifica. Sin ``actuacion_id`` → False.
+
+    Parámetros:
+        ruta_item: ítem de ruta ya cargado.
+        inspector_id: inspector operativo efectivo.
+
+    Retorno:
+        True solo si hay actuación y el vínculo de participación no está borrado.
+    """
+    aid = getattr(ruta_item, "actuacion_id", None)
+    if aid is None:
+        return False
+    found = Actuaciones.query.filter(Actuaciones.id == int(aid))
+    return scope_actuaciones_to_inspector(found, int(inspector_id)).first() is not None

@@ -72,4 +72,19 @@ describe("InspectorCargarFotosDialog", () => {
     expect(html).not.toContain("Editar actuación");
     expect(html).not.toContain(">Mis trabajos<");
   });
+
+  it("sin ítem de ruta no monta la galería ni invita a subir", () => {
+    const html = renderToStaticMarkup(
+      <ThemeProvider theme={theme}>
+        <InspectorCargarFotosDialog
+          open
+          disablePortal
+          draft={{ ...draft, ruta_item_id: null }}
+          onClose={() => undefined}
+        />
+      </ThemeProvider>
+    );
+    expect(html).toContain("ítem de ruta asociado");
+    expect(html).not.toContain("Galería");
+  });
 });

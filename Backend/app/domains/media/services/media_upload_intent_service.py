@@ -281,7 +281,10 @@ def crear_upload_intent(
         MediaDomainError: cupo, tamaño o reglas de negocio.
         RutaItemAccessError: sin acceso al ítem.
     """
-    assert_current_user_can_access_ruta_item(int(ruta_item_id))
+    assert_current_user_can_access_ruta_item(
+        int(ruta_item_id),
+        allow_actuacion_assignment=True,
+    )
     cfg = load_media_storage_config()
     max_bytes = max_bytes_for_content_type(
         body.content_type,

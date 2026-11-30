@@ -55,6 +55,10 @@ import {
   notifyActuacionSaveResult,
 } from "../utils/actuacionSaveFeedback";
 import { MENSAJE_EDIT_DATOS_INCERTOS } from "../utils/actuacionEditSaveSession";
+import {
+  inspectorRowOffersPhotoUpload,
+  MENSAJE_FOTOS_SIN_RUTA_ITEM,
+} from "../utils/actuacionInspectorPhotoAccess";
 import { scheduleActuacionListRefreshAfterSave } from "../utils/actuacionEditListRefresh";
 import {
   ACTUACIONES_COMPOSITE_COLUMN_IDS,
@@ -324,6 +328,11 @@ const TablaActuaciones = ({
         const detail = await getActuacionGestionDetalle(id);
         const modalRow = domicilioRowParaEdicionCalle(prepareActuacionGestionModalRow(detail));
         if (target === "fotos") {
+          if (!inspectorRowOffersPhotoUpload(modalRow)) {
+            feedback.info(MENSAJE_FOTOS_SIN_RUTA_ITEM);
+            setFotosDraft(null);
+            return;
+          }
           setFotosDraft(modalRow);
         } else {
           setEditDraft(modalRow);
@@ -649,17 +658,19 @@ const TablaActuaciones = ({
                 <EditIcon />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Cargar más fotos">
-              <IconButton
-                sx={{
-                  color: COLORS.white,
-                  "&:hover": { color: COLORS.primary, backgroundColor: "rgba(1, 102, 255, 0.15)" },
-                }}
-                onClick={() => handleOpenInspectorFotos(row.original)}
-              >
-                <PhotoCameraIcon />
-              </IconButton>
-            </Tooltip>
+            {inspectorRowOffersPhotoUpload(row.original) ? (
+              <Tooltip title="Cargar más fotos">
+                <IconButton
+                  sx={{
+                    color: COLORS.white,
+                    "&:hover": { color: COLORS.primary, backgroundColor: "rgba(1, 102, 255, 0.15)" },
+                  }}
+                  onClick={() => handleOpenInspectorFotos(row.original)}
+                >
+                  <PhotoCameraIcon />
+                </IconButton>
+              </Tooltip>
+            ) : null}
             <Tooltip title="Ver trabajo">
               <IconButton
                 sx={{

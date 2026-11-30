@@ -1,4 +1,4 @@
-"""Autorización de archivos vía RutaItem (mismo scope que Completar Trabajo)."""
+"""Autorización de archivos vía RutaItem (grupo de ruta o participante de la actuación)."""
 
 from __future__ import annotations
 
@@ -41,5 +41,8 @@ def get_archivo_link_for_access(archivo_id: int) -> tuple[Archivo, RutaItemArchi
     arch = Archivo.query.get(int(archivo_id))
     if arch is None or arch.deleted_at is not None:
         raise MediaAccessError("Archivo no encontrado.", status_code=404)
-    assert_current_user_can_access_ruta_item(int(link.ruta_item_id))
+    assert_current_user_can_access_ruta_item(
+        int(link.ruta_item_id),
+        allow_actuacion_assignment=True,
+    )
     return arch, link

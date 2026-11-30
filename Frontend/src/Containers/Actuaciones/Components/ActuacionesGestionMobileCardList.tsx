@@ -15,6 +15,7 @@ import {
   actuacionGestionMobileOrigen,
   actuacionGestionMobileTitular,
 } from "../utils/actuacionGestionMobileDisplay";
+import { inspectorRowOffersPhotoUpload } from "../utils/actuacionInspectorPhotoAccess";
 import { ActuacionesGestionListPagination } from "./ActuacionesGestionListPagination";
 
 const labelSx = {
@@ -146,16 +147,18 @@ export function ActuacionesGestionMobileCardList({
                 >
                   Editar datos
                 </AppButton>
-                <AppButton
-                  dsVariant="secondary"
-                  dsSize="sm"
-                  fullWidth
-                  disabled={loading}
-                  onClick={() => onOpenInspectorFotos?.(row)}
-                  startIcon={<PhotoCameraIcon />}
-                >
-                  Cargar más fotos
-                </AppButton>
+                {inspectorRowOffersPhotoUpload(row) ? (
+                  <AppButton
+                    dsVariant="secondary"
+                    dsSize="sm"
+                    fullWidth
+                    disabled={loading}
+                    onClick={() => onOpenInspectorFotos?.(row)}
+                    startIcon={<PhotoCameraIcon />}
+                  >
+                    Cargar más fotos
+                  </AppButton>
+                ) : null}
                 <AppButton
                   dsVariant="ghost"
                   dsSize="sm"

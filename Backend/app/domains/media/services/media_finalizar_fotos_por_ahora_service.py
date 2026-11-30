@@ -34,7 +34,10 @@ def finalizar_fotos_pendientes_por_ahora(ruta_item_id: int) -> dict:
         RutaItemAccessError: 401/403/404 scope.
         FinalizarFotosPorAhoraError: 422 si el trabajo no está cerrado (FINALIZADO).
     """
-    item = assert_current_user_can_access_ruta_item(int(ruta_item_id))
+    item = assert_current_user_can_access_ruta_item(
+        int(ruta_item_id),
+        allow_actuacion_assignment=True,
+    )
     if item.estado_ruta_item != "FINALIZADO":
         raise FinalizarFotosPorAhoraError(
             "Solo se puede finalizar por ahora un trabajo ya guardado (FINALIZADO).",
