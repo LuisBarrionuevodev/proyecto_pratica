@@ -29,6 +29,7 @@ from app.domains.actuaciones.services.completar_trabajo_contraproducencia import
 from app.domains.geolocalizacion.geocode.services.map_operativo_service import (
     _realizados_inspector_coincide,
 )
+from app.domains.actuaciones.services.resultado_cumplimiento_oficio import RESULTADO_CUMPLE
 from app.models import Actuaciones, Decomiso, Domicilio, IniciadorRuta, Rubro, RutaItem, RutaTrabajo
 
 # Buckets operativos canónicos (D1d.11fix-a3).
@@ -393,6 +394,52 @@ def visitas_realizadas_por_tipo_iniciador(
     return dict(merged)
 
 
+def visitas_ratificacion_efectiva_por_tipo_iniciador(
+    desde: date,
+    hasta: date,
+    distrito_id: Optional[int] = None,
+    inspector_id: Optional[int] = None,
+) -> dict[str, int]:
+    """
+    Visitas REALIZADO de ratificación cuyo resultado es ``CUMPLE`` (opción A, también histórico).
+
+    No convierte filas: filtra en la consulta. ``NO_CUMPLE`` y los No principales no entran.
+    """
+    q = (
+        db.session.query(
+            IniciadorRuta.tipo_iniciador,
+            Actuaciones.tipo,
+            func.count(func.distinct(RutaItem.id)),
+        )
+        .select_from(RutaItem)
+        .join(IniciadorRuta, RutaItem.iniciador_ruta_id == IniciadorRuta.id)
+        .join(RutaTrabajo, RutaItem.ruta_trabajo_id == RutaTrabajo.id)
+        .join(Actuaciones, RutaItem.actuacion_id == Actuaciones.id)
+    )
+    q = _apply_filtros_cierre(
+        q,
+        desde=desde,
+        hasta=hasta,
+        distrito_id=distrito_id,
+        inspector_id=inspector_id,
+    )
+    q = q.filter(Actuaciones.resultado_cumplimiento_oficio == RESULTADO_CUMPLE)
+    rows = q.group_by(IniciadorRuta.tipo_iniciador, Actuaciones.tipo).all()
+
+    allowed = frozenset(("RATIFICACION_CLAUSURA_OFICIO", "RATIFICACION_DECOMISO_OFICIO"))
+    merged: dict[str, int] = defaultdict(int)
+    for ini_tipo, act_tipo, cnt in rows:
+        bucket = bucket_operativo(
+            str(ini_tipo) if ini_tipo is not None else None,
+            str(act_tipo) if act_tipo is not None else None,
+        )
+        key = bucket_a_clave_iniciador(bucket)
+        if key not in allowed:
+            continue
+        merged[key] += int(cnt)
+    return dict(merged)
+
+
 def query_top_rubros_cierres_realizados(
     desde: date,
     hasta: date,
@@ -459,6 +506,7 @@ def _query_cierres_ratificacion_decomiso_con_ancla():
             IniciadorRuta.tipo_iniciador.in_(
                 ("RATIFICACION_DECOMISO_OFICIO", "REINSPECCION_OFICIO")
             ),
+            Actuaciones.resultado_cumplimiento_oficio == RESULTADO_CUMPLE,
         )
     )
 
@@ -470,8 +518,8 @@ def sum_kilos_ratificados(
     inspector_id: Optional[int] = None,
 ) -> float:
     """
-    Suma ``Decomiso.cantidad`` de la ancla imputada al primer cierre válido de
-    Ratificación de decomiso cuya ``RutaTrabajo.fecha`` cae en el período.
+    Suma ``Decomiso.cantidad`` de la ancla imputada al primer cierre ``CUMPLE``
+    de Ratificación de decomiso cuya ``RutaTrabajo.fecha`` cae en el período.
 
     Un mismo ``decomiso.id`` cuenta una sola vez en toda su historia. Verificar e
     informar, ratificación de clausura, kilos de la visita y cierres no realizados

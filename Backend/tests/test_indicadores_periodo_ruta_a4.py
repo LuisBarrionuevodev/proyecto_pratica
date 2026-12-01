@@ -386,6 +386,7 @@ def test_bucket_hibrido_ratificacion_con_fecha_ruta(app_ctx) -> None:
         antes = build_indicadores_ejecutivo(_JUNIO_DESDE, _JUNIO_HASTA)
         dom = _mk_domicilio()
         act = _mk_actuacion(dom.id, tipo="RATIFICACION DE CLAUSURA")
+        act.resultado_cumplimiento_oficio = "CUMPLE"
         vincular_cierre_realizado(
             act,
             _JUNIO,

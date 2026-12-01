@@ -157,6 +157,8 @@ def test_kpi_tipo_iniciador_realizado_cuenta(app_ctx, tipo_canonico, kpi_field) 
         antes = build_indicadores_ejecutivo(_DESDE, _HASTA)
         dom = _mk_domicilio_con_rubro()
         act = _mk_actuacion_cruda(_FECHA, domicilio_id=dom.id)
+        if tipo_canonico.startswith("RATIFICACION"):
+            act.resultado_cumplimiento_oficio = "CUMPLE"
         vincular_cierre_realizado(act, _FECHA, tipo_iniciador=tipo_canonico)
         db.session.flush()
         out = build_indicadores_ejecutivo(_DESDE, _HASTA)

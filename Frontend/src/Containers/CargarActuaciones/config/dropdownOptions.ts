@@ -55,7 +55,23 @@ export const getDropdownOptions = (
         return ["", ...catalogs.tipos];
     }
     if (isContraproducencia) {
-        return ["", ...catalogs.contraproducencias];
+        const ocultas = new Set(
+            ["NO SE RATIFICÓ", "NO PAGÓ TODAVÍA EL DECOMISO"].map((s) =>
+                s
+                    .toUpperCase()
+                    .normalize("NFD")
+                    .replace(/[\u0300-\u036f]/g, "")
+            )
+        );
+        const visibles = catalogs.contraproducencias.filter((n) => {
+            const key = String(n ?? "")
+                .trim()
+                .toUpperCase()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "");
+            return !ocultas.has(key);
+        });
+        return ["", ...visibles];
     }
 
     if (columnId === "Turno") {

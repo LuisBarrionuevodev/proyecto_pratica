@@ -24,6 +24,9 @@ export type ReinspeccionOficioCumplimientoUi =
   | ""
   | "CUMPLE"
   | "NO_CUMPLE"
+  | "NO_LEVANTAMIENTO_CLAUSURA"
+  | "NO_MERCADERIA_AUSENTE"
+  | "NO_TRAMITES_RETIRO"
   | "CONTRAPRODUCENCIA";
 
 export type ReinspeccionOficioFormContext = {
@@ -67,7 +70,14 @@ export function resolveCumplimientoUiFromPersisted(row: {
   const contra = (row.contraproducencia ?? "").trim();
   if (res === "CUMPLE") return "CUMPLE";
   if (contra) return "CONTRAPRODUCENCIA";
-  if (res === "NO_CUMPLE") return "NO_CUMPLE";
+  if (
+    res === "NO_CUMPLE" ||
+    res === "NO_LEVANTAMIENTO_CLAUSURA" ||
+    res === "NO_MERCADERIA_AUSENTE" ||
+    res === "NO_TRAMITES_RETIRO"
+  ) {
+    return res;
+  }
   return "";
 }
 
@@ -155,14 +165,11 @@ export function cumplimientoUiToPayload(cumplimientoUi: ReinspeccionOficioCumpli
   resultado_cumplimiento_oficio: string | null;
   contraproducencia: string | null;
 } {
-  if (cumplimientoUi === "CUMPLE") {
-    return { resultado_cumplimiento_oficio: "CUMPLE", contraproducencia: null };
-  }
-  if (cumplimientoUi === "NO_CUMPLE") {
-    return { resultado_cumplimiento_oficio: "NO_CUMPLE", contraproducencia: null };
-  }
   if (cumplimientoUi === "CONTRAPRODUCENCIA") {
     return { resultado_cumplimiento_oficio: null, contraproducencia: null };
+  }
+  if (cumplimientoUi) {
+    return { resultado_cumplimiento_oficio: cumplimientoUi, contraproducencia: null };
   }
   return { resultado_cumplimiento_oficio: null, contraproducencia: null };
 }

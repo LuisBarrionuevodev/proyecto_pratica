@@ -10,6 +10,14 @@ from typing import Any, Dict, Optional
 
 from app.database import db
 from app.domains.actuaciones.presenters.actuacion_presenters import actuacion_to_grid_row
+from app.domains.actuaciones.services.resultado_cumplimiento_oficio import (
+    RESULTADO_CUMPLE,
+    RESULTADO_NO_CUMPLE,
+    RESULTADO_NO_LEVANTAMIENTO_CLAUSURA,
+    RESULTADO_NO_MERCADERIA_AUSENTE,
+    RESULTADO_NO_TRAMITES_RETIRO,
+    label_resultado_cumplimiento_oficio,
+)
 from app.domains.actuaciones.presenters.origen_actas_presenter import (
     origen_actas_desde_iniciador,
     origen_actas_vacio,
@@ -25,8 +33,15 @@ TIPOS_INI_TRABAJO_OFICIO = (
 )
 
 _CUMPLIMIENTO_LABEL = {
-    "CUMPLE": "Cumple",
-    "NO_CUMPLE": "No cumple",
+    RESULTADO_CUMPLE: "Cumple",
+    RESULTADO_NO_CUMPLE: "No cumple",
+    RESULTADO_NO_LEVANTAMIENTO_CLAUSURA: label_resultado_cumplimiento_oficio(
+        RESULTADO_NO_LEVANTAMIENTO_CLAUSURA
+    ),
+    RESULTADO_NO_MERCADERIA_AUSENTE: label_resultado_cumplimiento_oficio(
+        RESULTADO_NO_MERCADERIA_AUSENTE
+    ),
+    RESULTADO_NO_TRAMITES_RETIRO: label_resultado_cumplimiento_oficio(RESULTADO_NO_TRAMITES_RETIRO),
 }
 
 _TIPO_INICIADOR_VISITA_LABEL = {

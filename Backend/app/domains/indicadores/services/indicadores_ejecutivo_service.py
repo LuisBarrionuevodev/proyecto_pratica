@@ -21,6 +21,7 @@ from app.domains.indicadores.services.indicadores_operativos_queries import (
     count_cierres_realizados,
     sum_kilos_ratificados,
     sum_visitas_oficio_realizadas,
+    visitas_ratificacion_efectiva_por_tipo_iniciador,
     visitas_realizadas_por_tipo_iniciador,
 )
 from app.domains.indicadores.services.indicadores_productividad_queries import (
@@ -63,6 +64,9 @@ def build_indicadores_ejecutivo(
     por_tipo_ini = visitas_realizadas_por_tipo_iniciador(
         desde, hasta, distrito_id, inspector_id
     )
+    por_ratif_efectiva = visitas_ratificacion_efectiva_por_tipo_iniciador(
+        desde, hasta, distrito_id, inspector_id
+    )
 
     sq_ruta = actuacion_ids_realizadas_subquery(desde, hasta, distrito_id, inspector_id)
     sq_manual = actuacion_ids_manuales_realizadas_subquery(
@@ -101,10 +105,10 @@ def build_indicadores_ejecutivo(
             ),
             reinspecciones_oficio_realizadas=int(sum_visitas_oficio_realizadas(por_tipo_ini)),
             ratificaciones_clausura_realizadas=int(
-                por_tipo_ini.get("RATIFICACION_CLAUSURA_OFICIO", 0)
+                por_ratif_efectiva.get("RATIFICACION_CLAUSURA_OFICIO", 0)
             ),
             ratificaciones_decomiso_realizadas=int(
-                por_tipo_ini.get("RATIFICACION_DECOMISO_OFICIO", 0)
+                por_ratif_efectiva.get("RATIFICACION_DECOMISO_OFICIO", 0)
             ),
             verificar_informar_realizadas=int(
                 por_tipo_ini.get("VERIFICAR_INFORMAR_OFICIO", 0)

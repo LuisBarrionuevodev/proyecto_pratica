@@ -127,6 +127,22 @@ describe("oficioCorreccionDirty", () => {
 });
 
 describe("oficioCorreccionPayloadFromUi", () => {
+  it("trámites de decomiso manda resultado principal sin contra", () => {
+    const payload = oficioCorreccionPayloadFromUi({
+      tipoActuacion: "RATIFICACION DE DECOMISO",
+      cumplimientoUi: "NO_TRAMITES_RETIRO",
+      contraproducencia: "",
+      realizoNuevaInspeccion: "",
+      esRatificacion: true,
+      esVerificar: false,
+    });
+    expect(payload).toEqual({
+      tipo_actuacion: "RATIFICACION DE DECOMISO",
+      resultado_cumplimiento_oficio: "NO_TRAMITES_RETIRO",
+      contraproducencia: null,
+    });
+  });
+
   it("CUMPLE normaliza contraproducencia a null aunque oficioContra residual", () => {
     const payload = oficioCorreccionPayloadFromUi({
       tipoActuacion: "RATIFICACION DE CLAUSURA",

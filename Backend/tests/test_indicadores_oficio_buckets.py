@@ -103,6 +103,8 @@ def _mk_inspector() -> Inspector:
 def _cierre_oficio_hibrido(act_tipo: str) -> None:
     dom = _mk_domicilio_con_rubro()
     act = _mk_actuacion(_FECHA, domicilio_id=dom.id, tipo=act_tipo)
+    if "RATIFICACION" in act_tipo.upper().replace("Ó", "O"):
+        act.resultado_cumplimiento_oficio = "CUMPLE"
     vincular_cierre_realizado(act, _FECHA, tipo_iniciador="REINSPECCION_OFICIO")
 
 
@@ -153,6 +155,8 @@ def test_enum_directo_iniciador_sigue_contando(app_ctx, tipo_iniciador, kpi_fiel
         antes = build_indicadores_ejecutivo(_DESDE, _HASTA)
         dom = _mk_domicilio_con_rubro()
         act = _mk_actuacion(_FECHA, domicilio_id=dom.id, tipo="REINSPECCION")
+        if "RATIFICACION" in tipo_iniciador:
+            act.resultado_cumplimiento_oficio = "CUMPLE"
         vincular_cierre_realizado(act, _FECHA, tipo_iniciador=tipo_iniciador)
         db.session.flush()
         out = build_indicadores_ejecutivo(_DESDE, _HASTA)
@@ -223,7 +227,9 @@ def test_filtro_distrito_bucket_hibrido(app_ctx) -> None:
         dom_a = _mk_domicilio_con_rubro(nombre_rubro=_unique_name("RubDA"), distrito_id=d_a.id)
         dom_b = _mk_domicilio_con_rubro(nombre_rubro=_unique_name("RubDB"), distrito_id=d_b.id)
         act_a = _mk_actuacion(_FECHA, domicilio_id=dom_a.id, tipo="RATIFICACION DE CLAUSURA")
+        act_a.resultado_cumplimiento_oficio = "CUMPLE"
         act_b = _mk_actuacion(_FECHA, domicilio_id=dom_b.id, tipo="RATIFICACION DE DECOMISO")
+        act_b.resultado_cumplimiento_oficio = "CUMPLE"
         vincular_cierre_realizado(act_a, _FECHA, tipo_iniciador="REINSPECCION_OFICIO")
         vincular_cierre_realizado(act_b, _FECHA, tipo_iniciador="REINSPECCION_OFICIO")
         db.session.flush()
@@ -241,6 +247,7 @@ def test_filtro_inspector_bucket_hibrido_sin_duplicar(app_ctx) -> None:
         ins = _mk_inspector()
         dom = _mk_domicilio_con_rubro()
         act = _mk_actuacion(_FECHA, domicilio_id=dom.id, tipo="RATIFICACION DE CLAUSURA")
+        act.resultado_cumplimiento_oficio = "CUMPLE"
         db.session.execute(
             actuaciones_inspector.insert().values(
                 actuaciones_id=act.id,
@@ -311,6 +318,8 @@ def test_enum_directo_suma_universo_oficio(app_ctx, tipo_iniciador, kpi_field) -
         antes = build_indicadores_ejecutivo(_DESDE, _HASTA)
         dom = _mk_domicilio_con_rubro()
         act = _mk_actuacion(_FECHA, domicilio_id=dom.id, tipo="REINSPECCION")
+        if "RATIFICACION" in tipo_iniciador:
+            act.resultado_cumplimiento_oficio = "CUMPLE"
         vincular_cierre_realizado(act, _FECHA, tipo_iniciador=tipo_iniciador)
         db.session.flush()
         out = build_indicadores_ejecutivo(_DESDE, _HASTA)

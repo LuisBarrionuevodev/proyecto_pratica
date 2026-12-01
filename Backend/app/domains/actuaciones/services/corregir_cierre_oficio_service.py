@@ -35,6 +35,13 @@ from app.domains.actuaciones.services.actuacion_reencolado_service import (
     aplicar_sincronizacion_tras_establecer_contraproducencia,
     assert_actuacion_editable_sin_intento_posterior,
 )
+from app.domains.actuaciones.services.resultado_cumplimiento_oficio import (
+    RESULTADO_CUMPLE,
+    RESULTADO_NO_CUMPLE,
+    RESULTADOS_VISITA_REALIZADA,
+    assert_resultado_compatible_con_tipo_actuacion,
+    es_resultado_reencola_visita_realizada,
+)
 from app.domains.actuaciones.services.actas_quitar_canal_actas_service import (
     quitar_actas_de_actuacion_en_sesion,
 )
@@ -140,6 +147,34 @@ def _aplicar_visita_realizada_ratificacion(
     aplicar_sincronizacion_tras_limpiar_contraproducencia(act, item=item, ini=ini, now=now)
 
 
+def _aplicar_resultado_principal_ratificacion(
+    *,
+    act: Actuaciones,
+    item: RutaItem,
+    ini: IniciadorRuta,
+    now: datetime,
+    resultado: str,
+) -> None:
+    """
+    Visita realizada por resultado principal (sin contraproducencia).
+
+    ``NO_TRAMITES_RETIRO`` reencola el oficio; el resto cierra el iniciador.
+    """
+    act.contraproducencia = None
+    act.resultado_cumplimiento_oficio = resultado
+    act.realizo_nueva_inspeccion = None
+    item.estado_ejecucion = "REALIZADO"
+    item.estado_ruta_item = "FINALIZADO"
+    item.motivo_no_realizado = None
+    if es_resultado_reencola_visita_realizada(resultado):
+        aplicar_reencolado_iniciador(ini, now, act=act, cerrado_motivo="OFICIO_NO_TRAMITES_RETIRO")
+        return
+    ini.estado_iniciador = "CUMPLIDO"
+    ini.cerrado_at = None
+    ini.cerrado_motivo = None
+    reencolar_iniciador_si_oficio_no_cumple(ini=ini, act=act, item=item, now=now)
+
+
 def _aplicar_no_cumple_sin_contra(
     *,
     act: Actuaciones,
@@ -147,17 +182,14 @@ def _aplicar_no_cumple_sin_contra(
     ini: IniciadorRuta,
     now: datetime,
 ) -> None:
-    """NO_CUMPLE sin contraproducencia: visita realizada; iniciador CUMPLIDO (no reencola)."""
-    act.contraproducencia = None
-    act.resultado_cumplimiento_oficio = "NO_CUMPLE"
-    act.realizo_nueva_inspeccion = None
-    item.estado_ejecucion = "REALIZADO"
-    item.estado_ruta_item = "FINALIZADO"
-    item.motivo_no_realizado = None
-    ini.estado_iniciador = "CUMPLIDO"
-    ini.cerrado_at = None
-    ini.cerrado_motivo = None
-    reencolar_iniciador_si_oficio_no_cumple(ini=ini, act=act, item=item, now=now)
+    """NO_CUMPLE histórico sin contraproducencia: visita realizada; iniciador CUMPLIDO."""
+    _aplicar_resultado_principal_ratificacion(
+        act=act,
+        item=item,
+        ini=ini,
+        now=now,
+        resultado=RESULTADO_NO_CUMPLE,
+    )
 
 
 def _aplicar_contraproducencia_ratificacion(
@@ -200,12 +232,6 @@ def _corregir_ratificacion(
     contra_raw = (payload.contraproducencia or "").strip()
     resultado = payload.resultado_cumplimiento_oficio
 
-    if resultado == "CUMPLE":
-        act.resultado_cumplimiento_oficio = "CUMPLE"
-        act.realizo_nueva_inspeccion = None
-        _aplicar_visita_realizada_ratificacion(act=act, item=item, ini=ini, now=now)
-        return
-
     if contra_raw:
         stored_contra, bucket = normalize_contraproducencia(contra_raw)
         if bucket == ContrapBucket.NONE or not stored_contra:
@@ -226,8 +252,21 @@ def _corregir_ratificacion(
         )
         return
 
-    if resultado == "NO_CUMPLE":
-        _aplicar_no_cumple_sin_contra(act=act, item=item, ini=ini, now=now)
+    if resultado == RESULTADO_CUMPLE:
+        act.resultado_cumplimiento_oficio = RESULTADO_CUMPLE
+        act.realizo_nueva_inspeccion = None
+        _aplicar_visita_realizada_ratificacion(act=act, item=item, ini=ini, now=now)
+        return
+
+    if resultado and str(resultado).strip().upper() in RESULTADOS_VISITA_REALIZADA:
+        assert_resultado_compatible_con_tipo_actuacion(str(resultado), payload.tipo_actuacion)
+        _aplicar_resultado_principal_ratificacion(
+            act=act,
+            item=item,
+            ini=ini,
+            now=now,
+            resultado=str(resultado).strip().upper(),
+        )
         return
 
     raise ValueError("Resultado de cumplimiento: seleccione una opción.")

@@ -911,11 +911,18 @@ def compare_dashboard(
     )
     bl_relev = sum(1 for r in realizados_rows if r.origen_operativo_normalizado == "RELEVAMIENTO")
     bl_oficio = sum(1 for r in realizados_rows if r.origen_operativo_normalizado == "OFICIO")
+    def _es_ratificacion_efectiva(row: OperAnalyticsIntentoRow) -> bool:
+        return (row.resultado_cumplimiento_oficio or "").strip().upper() == "CUMPLE"
+
     bl_rat_clau = sum(
-        1 for r in realizados_rows if r.subtipo_oficio == "RATIFICACION_CLAUSURA_OFICIO"
+        1
+        for r in realizados_rows
+        if r.subtipo_oficio == "RATIFICACION_CLAUSURA_OFICIO" and _es_ratificacion_efectiva(r)
     )
     bl_rat_deco = sum(
-        1 for r in realizados_rows if r.subtipo_oficio == "RATIFICACION_DECOMISO_OFICIO"
+        1
+        for r in realizados_rows
+        if r.subtipo_oficio == "RATIFICACION_DECOMISO_OFICIO" and _es_ratificacion_efectiva(r)
     )
     bl_verif = sum(1 for r in realizados_rows if r.subtipo_oficio == "VERIFICAR_INFORMAR_OFICIO")
 

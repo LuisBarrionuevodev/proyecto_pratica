@@ -28,8 +28,8 @@ describe("contraproducenciasPorTipoIniciador", () => {
   it("reinspección oficio no incluye correctivas de rubro", () => {
     const out = filtrarContraproducenciasPorTipoIniciador(CATALOG, "REINSPECCION_OFICIO");
     expect(out).toContain("LOCAL CERRADO");
-    expect(out).toContain("NO SE RATIFICÓ");
-    expect(out).toContain("NO PAGÓ TODAVÍA EL DECOMISO");
+    expect(out).not.toContain("NO SE RATIFICÓ");
+    expect(out).not.toContain("NO PAGÓ TODAVÍA EL DECOMISO");
     expect(out).not.toContain("NO ES EL RUBRO");
     expect(out).not.toContain("DIRECCION INCORRECTA");
   });
@@ -47,7 +47,7 @@ describe("contraproducenciasPorTipoIniciador", () => {
       null,
       "RATIFICACION DE CLAUSURA"
     );
-    expect(clausura).toContain("NO SE RATIFICÓ");
+    expect(clausura).not.toContain("NO SE RATIFICÓ");
     expect(clausura).not.toContain("NO PAGÓ TODAVÍA EL DECOMISO");
 
     const decomiso = filtrarContraproducenciasPorTipoIniciador(
@@ -56,8 +56,18 @@ describe("contraproducenciasPorTipoIniciador", () => {
       null,
       "RATIFICACION DE DECOMISO"
     );
-    expect(decomiso).toContain("NO PAGÓ TODAVÍA EL DECOMISO");
+    expect(decomiso).not.toContain("NO PAGÓ TODAVÍA EL DECOMISO");
     expect(decomiso).not.toContain("NO SE RATIFICÓ");
+  });
+
+  it("conserva contras de oficio históricas si están guardadas", () => {
+    const out = filtrarContraproducenciasPorTipoIniciador(
+      CATALOG,
+      "REINSPECCION_OFICIO",
+      "NO SE RATIFICÓ",
+      "RATIFICACION DE CLAUSURA"
+    );
+    expect(out).toContain("NO SE RATIFICÓ");
   });
 
   it("conserva valor legacy guardado aunque no esté en el set del tipo", () => {

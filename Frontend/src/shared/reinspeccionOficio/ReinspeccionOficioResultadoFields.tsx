@@ -1,7 +1,11 @@
 import { Box, Stack } from "@mui/material";
 
 import { AppSelect } from "../../ui";
-import { OFICIO_CUMPLE_OPTS } from "../../Containers/CompletarTrabajos/utils/completarTrabajoReinspeccionOficioUi";
+import {
+  OFICIO_CUMPLE_OPTS,
+  UI_CONTRAPRODUCENCIA,
+  oficioResultadoPrincipalOpts,
+} from "../../Containers/CompletarTrabajos/utils/completarTrabajoReinspeccionOficioUi";
 import {
   REALIZO_NUEVA_INSPECCION_OPTS,
 } from "../../Containers/CompletarTrabajos/utils/completarTrabajoTipoIniciadorUi";
@@ -11,16 +15,12 @@ import {
   type VerificarEstadoOperativo,
 } from "./verificarEstadoOperativo";
 
-const CUMPLIMIENTO_OPTS: { value: string; label: string }[] = [
-  { value: "", label: "—" },
-  { value: "CUMPLE", label: "Sí (cumple)" },
-  { value: "NO_CUMPLE", label: "No (no cumple)" },
-  { value: "CONTRAPRODUCENCIA", label: "No cumple — con contraproducencia" },
-];
-
 export type ReinspeccionOficioResultadoFieldsProps = {
   esRatificacion: boolean;
   esVerificar: boolean;
+  /** Subtipo de actuación (clausura / decomiso) para armar el select. */
+  tipoActuacionOficio?: string | null;
+  resultadoPersistido?: string | null;
   subtipoReadonly?: boolean;
   subtipoLabel?: string;
   cumplimientoUi: ReinspeccionOficioCumplimientoUi;
@@ -46,6 +46,8 @@ export type ReinspeccionOficioResultadoFieldsProps = {
 export function ReinspeccionOficioResultadoFields({
   esRatificacion,
   esVerificar,
+  tipoActuacionOficio,
+  resultadoPersistido,
   cumplimientoUi,
   onCumplimientoUiChange,
   contraproducencia,
@@ -74,12 +76,15 @@ export function ReinspeccionOficioResultadoFields({
               onCumplimientoUiChange((e.target.value as ReinspeccionOficioCumplimientoUi) || "")
             }
             fullWidth
-            options={CUMPLIMIENTO_OPTS}
+            options={oficioResultadoPrincipalOpts(tipoActuacionOficio, resultadoPersistido)}
             disabled={disabled}
             error={Boolean(fe("resultado_cumplimiento_oficio"))}
-            helperText={fe("resultado_cumplimiento_oficio") || "Indicá si el establecimiento dio cumplimiento al oficio."}
+            helperText={
+              fe("resultado_cumplimiento_oficio") ||
+              "El Sí cierra y cuenta como ratificación. Los No principales cuentan como visita realizada; solo «trámites» deja el oficio pendiente."
+            }
           />
-          {cumplimientoUi === "CONTRAPRODUCENCIA" ? (
+          {cumplimientoUi === UI_CONTRAPRODUCENCIA ? (
             <AppSelect
               appearance="glass"
               label="Contraproducencia"

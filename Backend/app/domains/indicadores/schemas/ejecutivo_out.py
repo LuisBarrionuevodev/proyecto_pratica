@@ -21,7 +21,8 @@ class EjecutivoKpis(BaseModel):
     ``inspecciones_realizadas``: RELEVAMIENTO + DENUNCIA + cargas manuales
     (misma clasificación que la columna Inspección de productividad).
     ``kilos_ratificados``: kilos del decomiso de origen imputados al primer cierre
-    válido de Ratificación de decomiso (fecha de ``RutaTrabajo``).
+    ``CUMPLE`` de Ratificación de decomiso (fecha de ``RutaTrabajo``; opción A histórica).
+    ``ratificaciones_*_realizadas``: solo visitas REALIZADO con resultado ``CUMPLE``.
     """
 
     actuaciones_realizadas: int = Field(ge=0)

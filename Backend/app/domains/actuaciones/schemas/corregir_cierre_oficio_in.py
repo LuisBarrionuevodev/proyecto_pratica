@@ -22,7 +22,15 @@ class CorregirCierreOficioIn(BaseModel):
   """
 
   tipo_actuacion: str
-  resultado_cumplimiento_oficio: Optional[Literal["CUMPLE", "NO_CUMPLE"]] = None
+  resultado_cumplimiento_oficio: Optional[
+    Literal[
+      "CUMPLE",
+      "NO_CUMPLE",
+      "NO_LEVANTAMIENTO_CLAUSURA",
+      "NO_MERCADERIA_AUSENTE",
+      "NO_TRAMITES_RETIRO",
+    ]
+  ] = None
   contraproducencia: Optional[str] = None
   realizo_nueva_inspeccion: Optional[bool] = None
   actas_a_quitar: Optional[list[ActaCanalQuitarTipo]] = None
@@ -49,9 +57,15 @@ class CorregirCierreOficioIn(BaseModel):
     if v is None or v == "":
       return None
     s = str(v).strip().upper()
-    if s in ("CUMPLE", "NO_CUMPLE"):
+    from app.domains.actuaciones.services.resultado_cumplimiento_oficio import (
+      RESULTADOS_CUMPLIMIENTO_OFICIO,
+    )
+
+    if s in RESULTADOS_CUMPLIMIENTO_OFICIO:
       return s
-    raise ValueError("resultado_cumplimiento_oficio debe ser CUMPLE o NO_CUMPLE.")
+    raise ValueError(
+      "resultado_cumplimiento_oficio debe ser CUMPLE, NO_CUMPLE u otro resultado de ratificación vigente."
+    )
 
   @field_validator("actas_a_quitar", mode="before")
   @classmethod

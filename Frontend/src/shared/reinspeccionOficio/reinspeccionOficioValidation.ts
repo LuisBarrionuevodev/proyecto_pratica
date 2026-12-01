@@ -1,4 +1,7 @@
-import type { ReinspeccionOficioCumplimientoUi } from "./resolveReinspeccionOficioFormContext";
+import {
+  resolveCumplimientoUiFromPersisted,
+  type ReinspeccionOficioCumplimientoUi,
+} from "./resolveReinspeccionOficioFormContext";
 import {
   isPersistedVerificarOperationalInconsistent,
   MSG_VERIFICAR_ESTADO_REQUERIDO,
@@ -118,17 +121,18 @@ export function oficioCorreccionPayloadFromUi(params: {
 } {
   const base = { tipo_actuacion: params.tipoActuacion };
   if (params.esRatificacion) {
-    if (params.cumplimientoUi === "CUMPLE") {
-      return { ...base, resultado_cumplimiento_oficio: "CUMPLE", contraproducencia: null };
-    }
-    if (params.cumplimientoUi === "NO_CUMPLE") {
-      return { ...base, resultado_cumplimiento_oficio: "NO_CUMPLE", contraproducencia: null };
-    }
     if (params.cumplimientoUi === "CONTRAPRODUCENCIA") {
       return {
         ...base,
         resultado_cumplimiento_oficio: null,
         contraproducencia: params.contraproducencia.trim() || null,
+      };
+    }
+    if (params.cumplimientoUi) {
+      return {
+        ...base,
+        resultado_cumplimiento_oficio: params.cumplimientoUi,
+        contraproducencia: null,
       };
     }
     return base;
@@ -187,14 +191,7 @@ export function oficioCorreccionDirty(
     return false;
   }
 
-  const origCumpl =
-    (original.resultado_cumplimiento_oficio ?? "").trim().toUpperCase() === "CUMPLE"
-      ? "CUMPLE"
-      : (original.contraproducencia ?? "").trim()
-        ? "CONTRAPRODUCENCIA"
-        : (original.resultado_cumplimiento_oficio ?? "").trim().toUpperCase() === "NO_CUMPLE"
-          ? "NO_CUMPLE"
-          : ("" as ReinspeccionOficioCumplimientoUi);
+  const origCumpl = resolveCumplimientoUiFromPersisted(original);
 
   const origRealizo =
     original.realizo_nueva_inspeccion === true

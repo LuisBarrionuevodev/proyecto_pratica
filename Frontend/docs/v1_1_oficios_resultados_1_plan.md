@@ -1,23 +1,30 @@
 # V1.1-OFICIOS-RESULTADOS.1 — Plan técnico (ratificación) e impacto de históricos
 
-**Tipo:** plan de implementación. **No se implementó nada** en este paso.
-**Fecha:** 2026-12-01.
+**Tipo:** plan de implementación.
+**Fecha:** 2026-12-01 (opción A confirmada).
 **Base:** `Frontend/docs/v1_1_oficios_resultados_0_relevamiento.md` contrastado con el código actual.
-**Restricción:** no tocar producción ni datos históricos.
+**Restricción:** no tocar producción ni datos históricos. Despliegue a producción **solo con confirmación**.
 
-La definición funcional de este mensaje **cierra** las decisiones 1, 2, 4 y 6 del relevamiento. **Sigue abierta** la decisión de si el tablero aplica el filtro «solo Sí» también hacia atrás.
+**Opción A confirmada:** el criterio «solo `CUMPLE` cuenta como ratificación y suma kilos ratificados» se aplica también al historial **en la consulta del tablero**. No hay `UPDATE` masivo de filas.
 
 ---
 
 ## 1. Qué quedó confirmado vs el relevamiento
 
-El código **no cambió** desde OFICIOS-RESULTADOS.0. Sigue valiendo:
+**Estado:** opción A confirmada e implementada en base de prueba (sin despliegue a producción).
+
+Sigue valiendo del relevamiento:
 
 - Oficio = `iniciador_ruta.estado_iniciador`, no la tabla `oficio`.
-- Completar: Sí/`CUMPLE` y No/`NO_CUMPLE` cierran (`REALIZADO` + `CUMPLIDO`). No + contra → casi siempre `NO_REALIZADO` + reencola (salvo no existe local y no permite con acta).
-- **No existe** «visita realizada + oficio otra vez pendiente».
-- KPI `ratificaciones_*` y `kilos_ratificados` cuentan cualquier `REALIZADO` del tipo, **sin** mirar `CUMPLE`.
-- Helper de Completar: *«Si no elegís ninguna, el caso vuelve a pendientes»* es **falso** (`NO_CUMPLE` simple cierra).
+- Contras vigentes: mismas reglas de bucket (unas reencolan, otras cierran). No unificadas.
+- `NO_CUMPLE` simple (histórico) cierra (`REALIZADO` + `CUMPLIDO`).
+- Helper viejo *«Si no elegís ninguna, el caso vuelve a pendientes»* era falso; el texto de Completar/Editar se alineó.
+
+Lo que **cambia** con este ticket:
+
+- Tres resultados principales nuevos de visita **realizada**. «Trámites» reencola el oficio (`PENDIENTE`) sin pasar a `NO_REALIZADO`.
+- KPI `ratificaciones_*` y `kilos_ratificados` filtran `resultado_cumplimiento_oficio == CUMPLE` **también en el historial** (consulta en vivo, sin `UPDATE` masivo).
+- `actuaciones_realizadas` / universo oficio siguen contando todo `REALIZADO`.
 
 Lo que este pedido **fija** y ya no hay que re-relevar:
 
@@ -125,7 +132,21 @@ Filas **`NO_CUMPLE` + `REALIZADO`** (el No simple de hoy: cierra, cuenta visita,
 - Si el filtro `CUMPLE` se aplica a todo el pasado, esas visitas **bajan** de `ratificaciones_*` y, si eran la **primera** `REALIZADO` de un decomiso, **dejan de aportar** `kilos_ratificados` en el mes de esa visita. Los kilos del acta original **no** se modifican.
 - Efecto colateral de kilos: si la primera visita fue `NO_CUMPLE` y más tarde hay un `CUMPLE`, **hoy** los kg se imputan a la primera; con filtro Sí pasarían al **primer CUMPLE**. Puede **mover kilos de un mes a otro** sin tocar `decomiso`.
 
-Cantidad exacta: **no está en el repo**. Antes de desplegar stats hace falta un conteo **solo lectura** en base de prueba (y, con autorización, réplica), sin pegar datos personales:
+Conteo solo lectura en `digitaliza_test` (2026-12-01, sin datos personales). Incluye filas de pytest que hacen commit; los códigos nuevos (`NO_LEVANTAMIENTO_*`, `NO_TRAMITES_*`, `NO_MERCADERIA_*`) son de esta corrida, no de producción.
+
+| Año | Tipo iniciador | Resultado | Ejecución | n |
+|-----|----------------|-----------|-----------|---|
+| 2026 | RATIFICACION_CLAUSURA_OFICIO | CUMPLE | REALIZADO | 9 |
+| 2026 | RATIFICACION_CLAUSURA_OFICIO | NO_CUMPLE | REALIZADO | 8 |
+| 2026 | RATIFICACION_CLAUSURA_OFICIO | NO_LEVANTAMIENTO_CLAUSURA | REALIZADO | 2 |
+| 2026 | RATIFICACION_CLAUSURA_OFICIO | (vacío) | NO_REALIZADO | 1 |
+| 2026 | RATIFICACION_DECOMISO_OFICIO | CUMPLE | REALIZADO | 3 |
+| 2026 | RATIFICACION_DECOMISO_OFICIO | NO_MERCADERIA_AUSENTE | REALIZADO | 2 |
+| 2026 | RATIFICACION_DECOMISO_OFICIO | NO_TRAMITES_RETIRO | REALIZADO | 8 |
+
+Con opción A: **20** visitas REALIZADO sin `CUMPLE` dejan de contar ratificación. Decomisos cuya primera visita REALIZADO no es `CUMPLE`: **0** (no hay corrimiento de kilos entre meses en esta base). Script: `Backend/scripts/oficios_resultados_1_impacto_kpis.py`. Producción: no se consultó.
+
+Cantidad en producción: **no está en el repo**. Antes de desplegar hace falta el mismo conteo **solo lectura** autorizado, sin pegar datos personales:
 
 ```sql
 -- Conteo, no listado nominativo

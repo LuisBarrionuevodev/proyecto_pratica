@@ -13,6 +13,10 @@ const TIPO_EXPEDIENTE_LABEL: Record<string, string> = {
 const CUMPLIMIENTO_OFICIO_LABEL: Record<string, string> = {
   CUMPLE: "Cumple",
   NO_CUMPLE: "No cumple",
+  NO_LEVANTAMIENTO_CLAUSURA: "No, se presentó levantamiento de clausura",
+  NO_MERCADERIA_AUSENTE: "No, la mercadería no se encontraba en el local",
+  NO_TRAMITES_RETIRO:
+    "No, no se realizaron los trámites correspondientes para el retiro de la mercadería",
 };
 
 const ESTADO_INICIADOR_LABEL: Record<string, string> = {

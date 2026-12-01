@@ -127,6 +127,11 @@ export function resultadoSeguimientoOficioLabel(item: CierreSeguimientoOficioFue
   const res = resultadoCumplimientoOficioKey(item);
   if (res === "CUMPLE") return "Cumple";
   if (res === "NO_CUMPLE") return "No cumple";
+  if (res === "NO_LEVANTAMIENTO_CLAUSURA") return "No, se presentó levantamiento de clausura";
+  if (res === "NO_MERCADERIA_AUSENTE") return "No, la mercadería no se encontraba en el local";
+  if (res === "NO_TRAMITES_RETIRO") {
+    return "No, no se realizaron los trámites correspondientes para el retiro de la mercadería";
+  }
   if (oficioTieneVisitaReinspeccion(item)) return "Reinspección realizada";
   const estadoIni = String(item.estado_iniciador ?? "").trim().toUpperCase();
   if (item.iniciador_id != null || estadoIni === "PENDIENTE") return "Pendiente de reinspección";
@@ -218,6 +223,11 @@ export function conclusionDefinitivaReinspeccion(item: OficioRecorridoResumenIte
   const res = resultadoCumplimientoOficioKey(item);
   if (res === "CUMPLE") return "Cumple";
   if (res === "NO_CUMPLE") return "No cumple";
+  if (res === "NO_LEVANTAMIENTO_CLAUSURA") return "No, se presentó levantamiento de clausura";
+  if (res === "NO_MERCADERIA_AUSENTE") return "No, la mercadería no se encontraba en el local";
+  if (res === "NO_TRAMITES_RETIRO") {
+    return "No, no se realizaron los trámites correspondientes para el retiro de la mercadería";
+  }
   return "";
 }
 

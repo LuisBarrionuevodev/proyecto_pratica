@@ -119,6 +119,7 @@ def _visita_ratificacion(
     inspector_id: int | None = None,
 ) -> Actuaciones:
     visita = _mk_actuacion(fecha, domicilio_id=dom.id, tipo=tipo)
+    visita.resultado_cumplimiento_oficio = "CUMPLE"
     vincular_cierre_realizado(
         visita,
         fecha,
@@ -245,6 +246,22 @@ def test_dos_visitas_mismo_decomiso_cuentan_solo_primera_ratificacion(app_ctx) -
         dic = build_indicadores_ejecutivo(_DIC_DESDE, _DIC_HASTA)
         assert nov.kpis.kilos_ratificados == pytest.approx(nov_antes.kpis.kilos_ratificados + 13.4)
         assert dic.kpis.kilos_ratificados == pytest.approx(dic_antes.kpis.kilos_ratificados)
+    finally:
+        db.session.rollback()
+
+
+def test_visita_realizada_sin_cumple_no_suma_kilos_ratificados(app_ctx) -> None:
+    try:
+        antes = build_indicadores_ejecutivo(_NOV_DESDE, _NOV_HASTA)
+        dom = _mk_domicilio()
+        ancla = _ancla_con_decomiso(_AGO, dom, 13.4)
+        visita = _visita_ratificacion(_NOV, dom, ancla)
+        visita.resultado_cumplimiento_oficio = "NO_CUMPLE"
+        db.session.flush()
+        out = build_indicadores_ejecutivo(_NOV_DESDE, _NOV_HASTA)
+        assert out.kpis.kilos_ratificados == pytest.approx(antes.kpis.kilos_ratificados)
+        assert out.kpis.ratificaciones_decomiso_realizadas == antes.kpis.ratificaciones_decomiso_realizadas
+        assert out.kpis.actuaciones_realizadas == antes.kpis.actuaciones_realizadas + 1
     finally:
         db.session.rollback()
 

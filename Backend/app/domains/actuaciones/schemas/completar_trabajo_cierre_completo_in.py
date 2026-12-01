@@ -97,7 +97,15 @@ class CompletarTrabajoCierreCompletoIn(CompletarTrabajoCierreIn):
     acta_decomiso_num: Optional[str] = None
     decomiso_kilos_total: Optional[float] = None
 
-    resultado_cumplimiento_oficio: Optional[Literal["CUMPLE", "NO_CUMPLE"]] = None
+    resultado_cumplimiento_oficio: Optional[
+        Literal[
+            "CUMPLE",
+            "NO_CUMPLE",
+            "NO_LEVANTAMIENTO_CLAUSURA",
+            "NO_MERCADERIA_AUSENTE",
+            "NO_TRAMITES_RETIRO",
+        ]
+    ] = None
     realizo_nueva_inspeccion: Optional[bool] = None
 
     solicita_carnet_manipulador: Optional[bool] = None
@@ -224,9 +232,15 @@ class CompletarTrabajoCierreCompletoIn(CompletarTrabajoCierreIn):
         if not isinstance(v, str):
             return v
         u = v.strip().upper()
-        if u in ("CUMPLE", "NO_CUMPLE"):
+        from app.domains.actuaciones.services.resultado_cumplimiento_oficio import (
+            RESULTADOS_CUMPLIMIENTO_OFICIO,
+        )
+
+        if u in RESULTADOS_CUMPLIMIENTO_OFICIO:
             return u
-        raise ValueError("resultado_cumplimiento_oficio debe ser CUMPLE o NO_CUMPLE.")
+        raise ValueError(
+            "resultado_cumplimiento_oficio debe ser CUMPLE, NO_CUMPLE u otro resultado de ratificación vigente."
+        )
 
     @model_validator(mode="before")
     @classmethod

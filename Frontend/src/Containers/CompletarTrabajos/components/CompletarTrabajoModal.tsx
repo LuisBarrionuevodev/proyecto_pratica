@@ -94,11 +94,15 @@ import {
   showIdentityVerificarInformarEnCompletarTrabajo,
 } from "../utils/completarTrabajoIdentityModeUi";
 import {
-  OFICIO_CUMPLE_OPTS,
   TIPO_ACTUACION_REINSPECCION_OFICIO,
+  UI_CONTRAPRODUCENCIA,
+  esResultadoOficioVisitaRealizada,
+  oficioResultadoPrincipalOpts,
+  resultadoOficioPermitidoParaTipo,
   tipoActuacionInicialReinspeccionOficio,
   tipoActuacionReinspeccionOficioOpts,
 } from "../utils/completarTrabajoReinspeccionOficioUi";
+import { resolveCumplimientoUiFromPersisted } from "../../../shared/reinspeccionOficio/resolveReinspeccionOficioFormContext";
 import {
   AYUDA_NO_PERMITE_INSPECCION_CIERRE,
   esMotivoComprobacionNoPermiteInspeccion,
@@ -723,7 +727,7 @@ export function CompletarTrabajoModal({
       );
       const tipoIni = fijo || fromRow || fromEsperado;
       setTipoActuacionOficio(tipoIni);
-      setResultadoCumplimientoOficio(resolvedRow.resultado_cumplimiento_oficio ?? "");
+      setResultadoCumplimientoOficio(resolveCumplimientoUiFromPersisted(resolvedRow));
       setRealizoNuevaInspeccion("");
       setContraproducencia(resolvedRow.contraproducencia ?? "");
       setObservacionesEjecucion(resolvedRow.observaciones_ejecucion ?? "");
@@ -1015,13 +1019,14 @@ export function CompletarTrabajoModal({
     (showIdentityVerificarInformar && !identityFieldsEditable);
   const resultadoCumplimientoOficioUi =
     resultadoCumplimientoOficio ||
-    (displayRow?.resultado_cumplimiento_oficio ?? "");
-  const oficioNoCumple =
-    esFlujoCumplimientoRatificacionUi && resultadoCumplimientoOficioUi === "NO_CUMPLE";
+    (displayRow ? resolveCumplimientoUiFromPersisted(displayRow) : "");
+  const oficioEligeContra =
+    esFlujoCumplimientoRatificacionUi && resultadoCumplimientoOficioUi === UI_CONTRAPRODUCENCIA;
+  const oficioNoCumple = oficioEligeContra;
   const ratificacionCumplimientoDefinido =
     esFlujoCumplimientoRatificacionUi &&
-    (resultadoCumplimientoOficioUi === "CUMPLE" ||
-      resultadoCumplimientoOficioUi === "NO_CUMPLE");
+    (esResultadoOficioVisitaRealizada(resultadoCumplimientoOficioUi) ||
+      resultadoCumplimientoOficioUi === UI_CONTRAPRODUCENCIA);
   const muestraBloqueFotosCompletar =
     soloEvidenciasUi ||
     muestraFlujoInspeccionNormal ||
@@ -1475,12 +1480,17 @@ export function CompletarTrabajoModal({
       ) {
         preSubmitErrors.tipo_actuacion = "Elegí el tipo de actuación.";
       }
-      if (!resultadoCumplimientoOficio || !["CUMPLE", "NO_CUMPLE"].includes(resultadoCumplimientoOficio)) {
-        preSubmitErrors.resultado_cumplimiento_oficio = "Seleccioná si dio cumplimiento o no.";
+      if (
+        !resultadoCumplimientoOficio ||
+        !resultadoOficioPermitidoParaTipo(tipoCierre, resultadoCumplimientoOficio)
+      ) {
+        preSubmitErrors.resultado_cumplimiento_oficio = "Seleccioná el resultado de la visita.";
       }
       const contraTrim = contraproducencia.trim();
-      if (resultadoCumplimientoOficio === "NO_CUMPLE" && contraTrim) {
-        if (
+      if (resultadoCumplimientoOficio === UI_CONTRAPRODUCENCIA) {
+        if (!contraTrim) {
+          preSubmitErrors.contraproducencia = "Seleccioná la contraproducencia correspondiente.";
+        } else if (
           !filtrarContraproducenciasPorTipoIniciador(
             cat.contraproducencias ?? [],
             resolvedRow.tipo_iniciador,
@@ -1499,7 +1509,7 @@ export function CompletarTrabajoModal({
       setSaving(true);
       try {
         const flow = await runCierreThenMedia(async () => {
-          const usaContraReencolado = resultadoCumplimientoOficio === "NO_CUMPLE" && contraTrim;
+          const usaContraReencolado = resultadoCumplimientoOficio === UI_CONTRAPRODUCENCIA && contraTrim;
           const values: Record<string, unknown> = {
             contraproducencia: usaContraReencolado ? contraTrim : "",
             tipo_actuacion: tipoCierre,
@@ -1996,20 +2006,24 @@ export function CompletarTrabajoModal({
             onChange={(e) => {
               const next = e.target.value as string;
               setResultadoCumplimientoOficio(next);
-              if (next !== "NO_CUMPLE") {
+              if (next !== UI_CONTRAPRODUCENCIA) {
                 setContraproducencia("");
                 clearFe("contraproducencia");
               }
               clearFe("resultado_cumplimiento_oficio");
             }}
             fullWidth
-            options={OFICIO_CUMPLE_OPTS}
+            options={oficioResultadoPrincipalOpts(
+              tipoActuacionOficioEfectivo,
+              displayRow?.resultado_cumplimiento_oficio
+            )}
             error={Boolean(fe("resultado_cumplimiento_oficio"))}
             helperText={
-              fe("resultado_cumplimiento_oficio") || "Indicá si el establecimiento dio cumplimiento al oficio."
+              fe("resultado_cumplimiento_oficio") ||
+              "El Sí cierra y cuenta como ratificación. Los No principales son visita realizada; «trámites» deja el oficio pendiente. Las demás contraproducencias conservan su regla."
             }
           />
-          {oficioNoCumple && (
+          {oficioEligeContra && (
             <>
               <AppSelect
                 appearance="glass"
@@ -2025,7 +2039,7 @@ export function CompletarTrabajoModal({
                 error={Boolean(fe("contraproducencia"))}
                 helperText={
                   fe("contraproducencia") ||
-                  "Opcional: elegí el motivo operativo. Si no elegís ninguna, el caso vuelve a pendientes por no cumplimiento."
+                  "Obligatoria. Cada contraproducencia aplica su regla (reingreso, cierre o no existe local)."
                 }
               />
               {contraHint === "reingreso_prioridad_alta" && (

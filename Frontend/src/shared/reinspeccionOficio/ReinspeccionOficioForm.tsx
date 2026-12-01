@@ -51,6 +51,8 @@ export function ReinspeccionOficioForm({
         <ReinspeccionOficioResultadoFields
           esRatificacion={form.esRatificacion}
           esVerificar={form.esVerificar}
+          tipoActuacionOficio={form.subtipo}
+          resultadoPersistido={form.cumplimientoUi}
           cumplimientoUi={form.cumplimientoUi}
           onCumplimientoUiChange={form.setCumplimientoUi}
           contraproducencia={form.contraproducencia}

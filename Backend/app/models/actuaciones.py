@@ -26,7 +26,14 @@ class Actuaciones(db.Model):
 
     # Resultado explícito para reinspección por oficio (Completar trabajo). Solo válido si el iniciador es REINSPECCION_OFICIO.
     resultado_cumplimiento_oficio = db.Column(
-        db.Enum("CUMPLE", "NO_CUMPLE", name="resultado_cumplimiento_oficio_enum"),
+        db.Enum(
+            "CUMPLE",
+            "NO_CUMPLE",
+            "NO_LEVANTAMIENTO_CLAUSURA",
+            "NO_MERCADERIA_AUSENTE",
+            "NO_TRAMITES_RETIRO",
+            name="resultado_cumplimiento_oficio_enum",
+        ),
         nullable=True,
     )
 

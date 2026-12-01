@@ -3,6 +3,7 @@ import {
   esReinspeccionOficioGenerico,
   tipoActuacionEfectivoOficio,
 } from "./completarTrabajoTipoIniciadorUi";
+import { esContraproducenciaOficioOcultaEnAlta } from "./completarTrabajoReinspeccionOficioUi";
 
 /**
  * Opciones de contraproducencia visibles en Completar trabajo según tipo de iniciador (STAB-4).
@@ -92,21 +93,9 @@ export function filtrarContraproducenciasPorTipoIniciador(
   });
   const tIni = (tipoIniciador ?? "").trim().toUpperCase();
   const tipoEff = tipoActuacionEfectivoOficio(tipoIniciador, tipoActuacionOficio);
-  if (
-    (esReinspeccionOficioGenerico(tIni) || esRatificacionOficio(tIni)) &&
-    tipoEff
-  ) {
-    const tipo = looseKey(tipoEff);
-    out = out.filter((n) => {
-      const key = looseKey(n);
-      if (key === looseKey("NO SE RATIFICÓ")) {
-        return tipo === looseKey("RATIFICACION DE CLAUSURA");
-      }
-      if (key === looseKey("NO PAGÓ TODAVÍA EL DECOMISO")) {
-        return tipo === looseKey("RATIFICACION DE DECOMISO");
-      }
-      return true;
-    });
+  if (esReinspeccionOficioGenerico(tIni) || esRatificacionOficio(tIni)) {
+    void tipoEff;
+    out = out.filter((n) => !esContraproducenciaOficioOcultaEnAlta(n));
   }
   const legacy = (valorGuardado ?? "").trim();
   if (legacy && !out.some((x) => looseKey(x) === looseKey(legacy))) {

@@ -185,6 +185,12 @@ def _persist_resultado_cumplimiento_oficio(
         raise ValueError(_MSG_RESULTADO_SOLO_VISITA_REALIZADA)
     if not es_flujo_cumplimiento_oficio(ini.tipo_iniciador):
         raise ValueError(_MSG_RESULTADO_SOLO_OFICIO)
+    from app.domains.actuaciones.services.resultado_cumplimiento_oficio import (
+        assert_resultado_compatible_con_tipo_actuacion,
+    )
+
+    tipo_act = payload.tipo_actuacion or getattr(act, "tipo", None)
+    assert_resultado_compatible_con_tipo_actuacion(val, tipo_act)
     act.resultado_cumplimiento_oficio = val
 
 
@@ -653,11 +659,20 @@ def cerrar_completar_trabajo_por_ruta_item(
             item.estado_ejecucion = "REALIZADO"
             item.estado_ruta_item = "FINALIZADO"
             item.motivo_no_realizado = None
-            ini.estado_iniciador = "CUMPLIDO"
-            ini.cerrado_at = None
-            ini.cerrado_motivo = None
-            # NO_CUMPLE simple permanece CUMPLIDO; solo reencola si hay contra (defensivo).
-            reencolar_iniciador_si_oficio_no_cumple(ini=ini, act=act, item=item, now=now)
+            from app.domains.actuaciones.services.resultado_cumplimiento_oficio import (
+                es_resultado_reencola_visita_realizada,
+            )
+
+            if es_resultado_reencola_visita_realizada(getattr(act, "resultado_cumplimiento_oficio", None)):
+                aplicar_reencolado_iniciador(
+                    ini, now, act=act, cerrado_motivo="OFICIO_NO_TRAMITES_RETIRO"
+                )
+            else:
+                ini.estado_iniciador = "CUMPLIDO"
+                ini.cerrado_at = None
+                ini.cerrado_motivo = None
+                # NO_CUMPLE simple permanece CUMPLIDO; solo reencola si hay contra (defensivo).
+                reencolar_iniciador_si_oficio_no_cumple(ini=ini, act=act, item=item, now=now)
             _vincular_notificacion_reinspeccion_en_acta(act=act, ini=ini, bucket=bucket)
             persistir_acta_seguimiento_tras_cierre(
                 act=act,
@@ -728,8 +743,7 @@ def cerrar_completar_trabajo_por_ruta_item(
             else:
                 act.establecimiento_operativo_id = None
 
-        if bucket == ContrapBucket.NONE:
-            promover_iniciador_reinspeccion_oficio_segun_tipo(ini, payload.tipo_actuacion)
+        promover_iniciador_reinspeccion_oficio_segun_tipo(ini, payload.tipo_actuacion)
 
         if evidencias_pendientes_abiertas:
             item.evidencias_pendientes_abiertas = True
