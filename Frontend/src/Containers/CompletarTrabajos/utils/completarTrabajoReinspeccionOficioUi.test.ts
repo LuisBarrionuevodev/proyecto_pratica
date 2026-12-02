@@ -31,10 +31,16 @@ describe("completarTrabajoReinspeccionOficioUi", () => {
     expect(clausura.map((o) => o.value)).toContain(RESULTADO_NO_LEVANTAMIENTO_CLAUSURA);
     expect(clausura.map((o) => o.value)).not.toContain(RESULTADO_NO_TRAMITES_RETIRO);
     expect(clausura.map((o) => o.value)).toContain(UI_CONTRAPRODUCENCIA);
+    expect(clausura.find((o) => o.value === UI_CONTRAPRODUCENCIA)?.label).toBe(
+      "No se pudo realizar la reinspección"
+    );
 
     const decomiso = oficioResultadoPrincipalOpts("RATIFICACION DE DECOMISO");
     expect(decomiso.map((o) => o.value)).toContain(RESULTADO_NO_TRAMITES_RETIRO);
     expect(decomiso.map((o) => o.value)).not.toContain(RESULTADO_NO_LEVANTAMIENTO_CLAUSURA);
+    expect(decomiso.find((o) => o.value === UI_CONTRAPRODUCENCIA)?.label).toBe(
+      "No se pudo realizar la reinspección"
+    );
   });
 
   it("oculta contras de oficio en altas nuevas", () => {

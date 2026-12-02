@@ -31,7 +31,7 @@ const RESULTADO_LABELS: Record<string, string> = {
   [RESULTADO_NO_MERCADERIA_AUSENTE]: "No, la mercadería no se encontraba en el local",
   [RESULTADO_NO_TRAMITES_RETIRO]:
     "No, no se realizaron los trámites correspondientes para el retiro de la mercadería",
-  [UI_CONTRAPRODUCENCIA]: "No cumple con contraproducencia",
+  [UI_CONTRAPRODUCENCIA]: "No se pudo realizar la reinspección",
 };
 
 const RESULTADOS_VISITA_REALIZADA = new Set([

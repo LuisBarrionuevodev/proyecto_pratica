@@ -328,6 +328,25 @@ describe("CompletarTrabajoModal", () => {
     expect(html).not.toContain("N° acta de inspección");
   });
 
+  it("con contraproducencia persistida sigue mostrando el catálogo de contras", () => {
+    const html = render(
+      <CompletarTrabajoModal
+        open
+        disablePortal
+        row={buildRow({
+          tipo_iniciador: "RATIFICACION_CLAUSURA_OFICIO",
+          tipo_actuacion: "RATIFICACION DE CLAUSURA",
+          contraproducencia: "LOCAL CERRADO",
+        })}
+        catalogs={{ ...catalogs, contraproducencias: ["LOCAL CERRADO", "INCLEMENCIA DEL TIEMPO"] }}
+        catalogsReady
+        onClose={() => undefined}
+        onSuccess={() => undefined}
+      />
+    );
+    expect(html).toContain("Contraproducencia");
+  });
+
   it("REINSPECCION_OFICIO verificar e informar sin nueva inspección no muestra actas normales", () => {
     const html = render(
       <CompletarTrabajoModal
