@@ -1,11 +1,11 @@
 # NOTIFICACIONES-FLUJO.0 — Relevamiento del circuito de notificaciones
 
 **Tipo:** relevamiento (sin cambios de código productivo, datos, migraciones, configuración ni históricos).
-**Fecha:** 2026-12-02.
+**Fecha:** 2026-12-03 (ampliado).
 **Escritura realizada:** solo este documento.
 **Prueba de cómputo:** función pura de días hábiles (sin base de datos). No se ejecutó el botón **Sincronizar vencimientos**, ni el CLI, ni migraciones.
 
-**Criterio de aceptación (respuesta breve):** Hoy una notificación se cierra operativamente solo con una **reinspección presencial realizada**. No existe cierre por documentación presentada. El expediente del modal es siempre `PRORROGA_NOTIFICACION`: el backend **acepta 0 días** y no mueve el vencimiento, pero la UI lo trata como prórroga. El plazo estándar es **5 días hábiles** desde el día hábil **posterior** a la fecha del acta; sábados, domingos y feriados nacionales fijos (incluido el 8 de diciembre) no cuentan. El caso **01/12/2026 → vencimiento 09/12/2026** coincide con esa regla (el 08/12/2026 es feriado). El botón **Sincronizar vencimientos** no recalcula fechas: materializa o anula iniciadores `REINSPECCION_NOTIFICACION`. En `railway.toml` **no** hay cron de este job (sí hay comentario de `cleanup-pending-media`). No se pudo comprobar Railway en vivo.
+**Criterio de aceptación (respuesta breve):** Hoy una notificación se cierra operativamente solo con una **reinspección presencial realizada**. No existe cierre por documentación. **Definición acordada:** ese cierre futuro resuelve la **notificación completa**, la saca de pendientes y de trabajo de reinspección, y en historial figura «Faltas subsanadas (por documentación presentada)» sin crear ni contar visita. Desde historial se debe poder **editar el expediente asociado** y **anular el cierre** si hubo error, volviendo a gestionar sin perder historial ni el expediente. El CRUD actual de prórrogas **no** sirve tal cual para anular un cierre: editar/eliminar prórroga recalcula vencimiento y se bloquea si hubo visita; no hay actor en `expediente`. Los **días restantes y el pase En plazo → Por vencer se actualizan al consultar**, sin el botón. El botón (y el post-commit de cargar/completar) solo arma o saca la **cola de reinspección**. `fecha_vencimiento` persistida no la toca un GET. El plazo es **5 días hábiles** desde el hábil posterior al acta; el caso **01/12/2026 → 09/12/2026** es correcto (feriado 08/12). En `railway.toml` no hay cron de sync.
 
 ---
 
@@ -23,8 +23,10 @@
 | Pendiente reinspección | Iniciador `REINSPECCION_NOTIFICACION` en `PENDIENTE` o `PLANIFICADO`, notificación vencida operativa (`fecha_vencimiento <= hoy`) |
 | Gestionar en ruta | Alta a pool / ruta desde la bandeja de pendiente reinspección |
 | Sincronizar vencimientos | POST que corre `sync_iniciadores_reinspeccion_notificacion` |
-| Faltas subsanadas | `notificacion_resultado_reinspeccion.faltas_subsanadas` ligado a una **actuación de visita** |
+| Faltas subsanadas (visita) | `notificacion_resultado_reinspeccion.faltas_subsanadas` ligado a una **actuación de visita** |
+| Faltas subsanadas (documentación) | **No existe.** Hay que persistirlo aparte, sin `actuacion_id` de visita |
 | Historial | GET `pendientes/expediente` canal `notificacion` por período / búsqueda, no un estado distinto |
+| Editar / eliminar prórroga | PATCH/DELETE último `PRORROGA_NOTIFICACION` activo; recalcula vencimiento; bloqueado si la reinspección ya se usó |
 
 ---
 
@@ -358,63 +360,177 @@ Este relevamiento **no** tuvo sesión Railway válida. No se puede afirmar que e
 
 Recomendación de este relevamiento (no es decisión de producto): **conservarlo como respaldo** mientras no esté demostrado un cron en Railway y un monitoreo. No recalcula vencimientos: el nombre del botón induce a pensar que “arregla fechas”. Si se deja, conviene aclarar en UI que actualiza la **cola de reinspección**, no las fechas. Retirarlo solo cuando haya job periódico verificado y alerta si deja de correr.
 
+### 3.6 Observación de Luis: los días y plazos cambian sin pulsar el botón
+
+**Verificado en código (no se pulsó el botón).** Hay **dos mecanismos distintos**. Mezclarlos explica la observación.
+
+#### A. Cálculo al consultar (explica días restantes y cambio de pestaña En plazo / Por vencer)
+
+Cada GET de bandeja deriva `dias_restantes` en el presenter (`_dias_restantes_desde_vencimiento`):
+
+- Lee `notificacion.fecha_vencimiento` **ya guardada**.
+- Cuenta días hábiles desde `date.today()` hasta esa fecha.
+- **No escribe** la base.
+
+Por eso, al abrir o refrescar Notificaciones gestión (o al cambiar de tab), el número de días **baja solo** cuando pasó un día hábil, y una fila puede pasar de **En plazo** (≥5) a **Por vencer** (1–4) **sin sync**. El umbral vive en front y back (`DIAS_EN_PLAZO_MIN = 5`, `POR_VENCER` 1–4).
+
+`fecha_vencimiento` y `plazo_dias` **no** se recalculan en ese GET. Lo que se ve como “el plazo se mueve” en esas dos tabs es el **reloj + la fecha persistida**, no el botón.
+
+Cuando `fecha_vencimiento < hoy`, `dias_restantes = 0`. Cero **no** entra en En plazo ni en Por vencer: la fila **desaparece** de esas tabs al refrescar. **No** aparece sola en Pendiente reinspección: esa tab exige un iniciador ya materializado.
+
+#### B. Tareas que sí escriben (no son el GET de En plazo / Por vencer)
+
+| Disparo | Qué escribe | ¿Cambia `fecha_vencimiento`? | ¿Crea cola de reinspección? |
+|---------|-------------|------------------------------|-----------------------------|
+| Abrir En plazo / Por vencer / Historial | Nada (salvo flag ON_READ) | No | No, por defecto |
+| Abrir Pendiente reinspección | Nada (salvo flag ON_READ) | No | No, por defecto; **lista** iniciadores ya existentes |
+| **Sincronizar vencimientos** | Iniciadores crear/anular | **No** | Sí |
+| CLI / cron de sync | Igual | **No** | Sí |
+| Cargar actuación o Completar trabajo (post-commit) | Sync global idempotente | **No** | Sí, de **todas** las vencidas elegibles, no solo la acta del momento |
+| Alta/edición/baja de prórroga | `prorroga_dias` + `fecha_vencimiento`; puede anular iniciador PENDIENTE sin ítem | **Sí** | Puede sacarla de pendiente si el nuevo vencimiento es futuro |
+
+En el repo **no** está seteado `SYNC_NOTIFICACIONES_VENCIDAS_ON_READ`. Si en Railway estuviera en `1`/`true`/`yes`, **sí** un GET de pendiente o de ciertos listados materializaría iniciadores. Eso **no** está confirmado en producción (hace falta ver variables). Aun así, ese flag **tampoco** recalcula fechas.
+
+**Conclusión para Luis:** lo que ve actualizarse todos los días **sin el botón** es el **cálculo al consultar**. El botón no hace falta para eso. El botón (u otro disparo de sync) hace falta para que, **después de vencer**, la fila entre a **Pendiente reinspección**. Si alguien carga o completa cualquier actuación, ese post-commit puede armar la cola aunque nadie haya pulsado el botón: es automatización **en código**, no un cron verificado.
+
 ---
 
-## 4. Cierre por documentación presentada (brecha)
+## 4. Cierre por documentación presentada
 
-### 4.1 Qué pide el negocio (acordado)
+### 4.1 Definición acordada (esta ampliación)
 
-Persona autorizada revisa expediente, **confirma expresamente**, cierra la notificación **sin visita**. Independiente de motivos (Refacciones no bloquea). Registrar expediente **no** cierra solo. Trazabilidad de quién y cuándo. Sale de pendientes. No crea ni cuenta reinspección, OT, acta ni visita.
+Cerrar por documentación **resuelve la notificación completa** (todos los motivos). Tras confirmar:
 
-Historial propuesto:
+- Deja de aparecer como pendiente (En plazo, Por vencer, Pendiente reinspección).
+- No queda como trabajo activo para reinspeccionar (ni pool ni ruta ni cola).
+- Historial: chip **«Faltas subsanadas (por documentación presentada)»**.
+- No se crea ni se contabiliza visita, OT, acta de reinspección ni KPI de reinspección realizada.
+- Registrar un expediente **sigue sin cerrar solo**: hace falta decisión y confirmación expresas.
+- Refacciones **no** bloquea.
 
-- Faltas subsanadas (mediante reinspección) — datos de la visita.
-- Faltas subsanadas (por documentación presentada) — expediente y gestión, **sin** inventar visita.
+Desde el historial, si hubo error:
+
+- Poder **editar los datos del expediente asociado** (número, fecha; sin inventar visita).
+- Poder **anular el cierre documental**.
+- Al anular: la notificación **vuelve a poder gestionarse**.
+- No se pierde el historial del cierre (queda anulado, auditable).
+- No se pierden ni se borran los demás vínculos del expediente (prórrogas, mismo número, comprobación si existiera).
+- **No** se asume reinsertar automáticamente en una ruta concreta.
 
 ### 4.2 Qué hay hoy
 
-No hay acción, permiso, tipo de expediente ni fila de resultado sin `actuacion_id`. `NotificacionResultadoReinspeccion.actuacion_id` es `nullable=False` y único. El seguimiento historial **solo** nace de una actuación `REINSPECCION` vinculada.
+No hay acción, permiso, tipo de expediente ni fila de resultado sin `actuacion_id`. `NotificacionResultadoReinspeccion.actuacion_id` es `nullable=False` y único. El seguimiento historial **solo** nace de una actuación `REINSPECCION` vinculada. El chip actual es «Faltas subsanadas», sin distinguir vía.
 
 Cerrar “a mano” con una visita ficticia rompería indicadores, exportaciones y el propio historial. **No es una opción.**
 
-### 4.3 Casos a cubrir (relevados)
+El modal **Ver detalle** del historial (`variant=documental`) ya muestra el CRUD de prórrogas **y** el bloque «Reinspección y cierre» con datos de visita (`cierreNotificacionFilas`). No hay botón de anular cierre porque el cierre documental no existe.
 
-| Caso | Comportamiento actual | Implicancia del cierre documental |
-|------|----------------------|-----------------------------------|
-| En plazo / por vencer | Solo prórroga | Debe quitarla de esas tabs (p. ej. dejar de clasificar por vencimiento y marcar cierre) |
-| Pendiente reinspección | Iniciador vivo | Hay que **anular/cerrar** el iniciador sin ítem REALIZADO |
-| Varios motivos | Se notifican juntos; el resultado de faltas es **un bool por visita**, no por motivo | Ver decisión Luis §9 |
-| Expediente ya cargado como prórroga | Sigue `PRORROGA_NOTIFICACION` | Reutilizar o vincular; no duplicar número/año (409 “Ese expediente ya existe”) |
-| Expediente nuevo | Alta actual = prórroga | El alta de expediente de cierre debe ser otro tipo o un paso de “resolver” distinto |
-| Ruta borrador / pool | Prórroga bloqueada | Cerrar exigiría sacar de pool/ruta o cancelar ítem **sin** visita |
-| Ruta publicada / en curso / asignada | Ítem activo; sync no anula | Política: ¿bloquear el cierre hasta desasignar, o cancelar el ítem con motivo administrativo? |
-| Visita ya REALIZADO | `CUMPLIDO`; historial de visita | El cierre documental **no aplica** (ya hay reinspección). Corregir faltas = edición de actuación |
-| Dos usuarios a la vez | Expediente: 409 por número; sync: único | El cierre documental necesita unicidad por `notificacion_id` (un cierre vigente) y rechazo 409 si ya está cerrada o en visita |
+### 4.3 Alcance por motivo
 
-### 4.4 Corregir un cierre equivocado
+**Acordado en esta ampliación:** el cierre documental confirma la **notificación completa**. No hay resolución parcial por motivo en la primera etapa. Una fila con Refacciones y Carnet se da por resuelta entera. El filtro de motivos (§5) sigue siendo solo búsqueda.
 
-Hoy no hay “deshacer cierre documental”. Para visitas, la edición de faltas queda auditada (`updated_by_user_id` en resultado). Hace falta, en un ticket posterior: permiso explícito, reabrir cola o no, y no borrar físicamente.
+Resolución por motivo queda fuera de alcance de la implementación prevista; exigiría modelo nuevo y otra cola residual.
 
-### 4.5 ¿El modelo actual alcanza?
+### 4.4 Comparación con el CRUD actual de expedientes y prórrogas
 
-**No**, si se quiere distinguir las dos vías sin inventar visita.
+Hoy, desde **Prórrogas** (tabs operativas) y desde **Ver detalle** (historial) corre el mismo card `NotificacionProrrogaExpedientesCard`:
 
-Hace falta como mínimo:
+| Capacidad | Qué hace hoy | ¿Reutilizable para cierre documental? |
+|-----------|--------------|--------------------------------------|
+| Listar expedientes `PRORROGA_NOTIFICACION` | GET por `actuacion_id` | Sí para **ver** prórrogas. El expediente del cierre debe listarse aparte o con tipo distinto, para no etiquetarlo como prórroga |
+| Alta | POST expediente; siempre `PRORROGA_NOTIFICACION`; `prorroga_dias >= 0` **recalcula** vencimiento (0 días no lo mueve) | **No** como cierre: el alta no cierra. Reutilizar el formulario de número/fecha sí; no mandar el plazo al motor de vencimiento al cerrar |
+| Editar último activo | PATCH número, fecha, `plazo_otorgado`; **siempre** `recalcular_vencimiento_notificacion_desde_expedientes` + `revoke` de iniciadores PENDIENTE sin ítem | Reutilizar **número y fecha** del expediente vinculado al cierre. **No** reutilizar el recálculo de plazo si el usuario solo corrige un error de carga. Si el expediente **también** es una prórroga con días, editar `plazo_otorgado` **sí** debe seguir yendo al motor actual, sin mezclarlo con anular el cierre |
+| Eliminar último activo | Soft `deleted_at`; recalcula vencimiento como si esa prórroga no existiera | **No** usar para anular el cierre. Borrar la prórroga no debe deshacer el cierre, y anular el cierre **no** debe borrar el expediente |
+| Bloqueo «reinspección usada» | `notificacion_tiene_reinspeccion_operativamente_usada`: iniciador `CUMPLIDO`, ítem REALIZADO, actuación `REINSPECCION` | **No** marcar el cierre documental como «reinspección usada». Si se reusa ese flag, el historial **dejaría de permitir** editar el expediente, en contra del pedido |
+| Confirmación | `ConfirmDialog` al eliminar prórroga (destructivo, explica recálculo de plazo) | Reutilizar el patrón de diálogo. Textos distintos: anular cierre ≠ eliminar expediente |
+| Permisos de rol | `admin` y `usuario`: sí. Inspector (`relevador`): la UI no muestra Gestión; el PATCH `/actuaciones/:id/notificacion/expedientes-prorroga/:id` está denegado (`relevador_may_access` corta `/actuaciones/…` salvo completar/gestión puntual) | Misma base: mesa (`usuario`/`admin`). Anular cierre: conviene el mismo rol o uno más restringido (sigue en §9) |
+| Auditoría | `expediente` tiene `created_at` / `updated_at` / `deleted_at`. **No** tiene `created_by_user_id` ni `updated_by_user_id` | El cierre **no** puede apoyarse solo en expediente. Hace falta actor JWT en la fila de cierre y en la anulación (`created_by` / `anulled_by` o equivalente), como `NotificacionResultadoReinspeccion` |
+| Soft delete de prórroga | La fila queda; no entra a la suma de días; se puede reactivar el mismo número/año | Patrón a copiar para **anular** el cierre (`deleted_at` o `anulado_at`), no borrar. El expediente vinculado **sigue activo** |
 
-- Un registro de cierre administrativo (tabla nueva **o** ampliar resultado con `actuacion_id` nullable + `via` + `expediente_id`). Lo más limpio: tabla `notificacion_cierre_documental` (o enum `via` en una tabla de cierre unificada) con `notificacion_id`, `expediente_id`, `created_by_user_id`, timestamps, `deleted_at` / anulación.
-- Estado de iniciador inactivo que no sea `CUMPLIDO` por visita (p. ej. `CERRADO` con `cerrado_motivo` documental) para no contabilizar reinspección.
-- Nuevo `seguimiento_notificacion.estado`, p. ej. `FALTAS_SUBSANADAS_DOCUMENTAL`.
-- Regla de elegibilidad del sync: notificación con cierre documental vigente **no** es elegible.
+**Qué no hay que mezclar**
 
-Migración Alembic. Históricos de visita **no se reescriben**.
+1. El motor `recalcular_vencimiento_notificacion_desde_expedientes` solo mira filas `PRORROGA_NOTIFICACION` no borradas. Un tipo nuevo de expediente de cierre, o un vínculo en tabla de cierre, **no** entra a ese motor: las prórrogas históricas no se alteran al cerrar ni al anular.
+2. `revoke_reinspeccion_notificacion_iniciadores_obsoletos` solo anula `PENDIENTE` **sin** ítem de ruta. No sirve para sacar un trabajo de ruta publicada. Ver §4.7.
+3. Eliminar la última prórroga hoy **reabre plazo** (el vencimiento vuelve atrás) pero **no** es “anular cierre”: no hay cierre. Implementar anulación como servicio **distinto**.
 
-### 4.6 Alternativa: resolución parcial por motivo vs cierre completo
+### 4.5 Editar expediente y anular cierre desde el historial (propuesta de comportamiento)
 
-**No decidido.** Ver §9.
+**Editar expediente asociado** (sin anular):
 
-Consecuencia de etapa 1 “cierra toda la notificación”: más simple, un bool/vía, sale de pendientes de una vez, no modela “Refacciones ok / Carnet pendiente”.
+- Disponible en Ver detalle si hay cierre documental vigente.
+- Campos: número y fecha del expediente vinculado. Si ese expediente es además prórroga con días, el plazo otorgado sigue las reglas actuales (último activo, recálculo). Si es solo respaldo del cierre, no mandar `plazo_otorgado` al motor.
+- Confirmación liviana (guardar cambios), no destructiva.
+- Auditoría: `updated_at`; el cierre conserva quién lo cerró.
+- No reabre pendientes.
 
-Consecuencia de resolución por motivo: tabla puente o flags por `motivo_id`, tabs y KPIs más complejos, reinspección residual solo de motivos abiertos, sync y ruta deben filtrar por motivo pendiente. No hay soporte actual (el resultado es un bool).
+**Anular cierre documental:**
+
+- Confirmación expresa distinta («se reabre la gestión; no se borra el expediente ni el registro del cierre»).
+- Soft-anula el cierre vigente (`anulado_at`, `anulado_por_user_id`, motivo opcional).
+- El chip de historial deja de ser el de documentación vigente; el evento anulado permanece consultable en el detalle (no se pierde trazabilidad).
+- La notificación **vuelve a ser gestionable** según plazo y antecedentes (§4.8). **No** se la mete sola en una ruta, grupo ni pool anteriores.
+- 409 si mientras tanto hubo visita REALIZADO o un segundo cierre.
+
+Permisos: JWT actor, no `user_id` del front. Inspector sin acceso a esta pantalla. Confirmar con Luis si anular es solo `admin`.
+
+### 4.6 ¿El modelo actual alcanza?
+
+**No.** Hace falta migración:
+
+- Tabla de cierre documental (recomendado) o ampliación que **no** exija `actuacion_id` de visita: `notificacion_id`, `expediente_id`, `created_by_user_id`, timestamps, anulación. Unicidad: un cierre **vigente** por notificación.
+- Iniciador: estado inactivo que **no** sea `CUMPLIDO` de visita. `CERRADO` ya es inactivo (`inactive_estados`) y **no** suma KPI (el KPI mira ítem `REALIZADO`). Motivo p. ej. `CIERRE_DOCUMENTAL`. No reutilizar `CUMPLIDO`: el CRUD de prórroga lo trata como «reinspección usada» y bloquearía editar expediente.
+- `seguimiento_notificacion.estado` nuevo: `FALTAS_SUBSANADAS_DOCUMENTAL` → etiqueta «Faltas subsanadas (por documentación presentada)». El detalle documental muestra expediente y gestión, **sin** OT/inspectores/actas de visita.
+- Elegibilidad del sync y de `list_reinspeccion_notificacion_operativas`: si hay cierre vigente, **no** materializar ni listar.
+
+Históricos de visita **no se reescriben**. El chip viejo «Faltas subsanadas» sigue significando visita.
+
+### 4.7 Rutas: borrador, publicada, asignada, en curso, completada
+
+Análisis **por estado**, sin implementar. No se asume reinsertar en la misma ruta al anular.
+
+Hay un precedente **parcial** en `anular_iniciador_por_origen_service.py` (baja de relevamiento/denuncia): saca ítems de ruta **BORRADOR**, descarta pool, anula iniciador; **bloquea** si hay OT, actuación, REALIZADO o ruta no borrador con ítem abierto. Sirve de referencia para borrador/pool, **no** cubre cierre administrativo sobre ruta publicada.
+
+| Situación al intentar cerrar | Qué hay hoy | Cerrar por documentación | Al anular el cierre |
+|------------------------------|-------------|--------------------------|---------------------|
+| Solo En plazo / Por vencer, sin iniciador | No hay trabajo de ruta | Marcar cierre; la fila sale de esas tabs aunque el vencimiento siga en el futuro (el slice debe excluir cierre vigente, no solo mirar días) | Vuelve a En plazo o Por vencer según `dias_restantes` del momento. Sin ruta |
+| Pendiente, iniciador `PENDIENTE`, sin pool ni ítem | Sync puede anularlo si deja de estar vencida; si no, sigue en cola | Pasar iniciador a `CERRADO` (motivo documental) **o** anularlo. No crear ítem | Si sigue vencida: nuevo `PENDIENTE` (o reactivar) en **cola**, no en una ruta. Si volvió a estar en plazo: no crear iniciador |
+| En pool (`EN_POOL`) | UI bloquea prórroga; hay que sacarlo a mano para gestionar plazo | El cierre debe **sacar del pool** (descartar), sin visita. Si no, el mapa/planificación lo sigue mostrando | No volver al pool solo. Queda pendiente de cola si vencida |
+| Ruta **borrador**, ítem abierto, con o sin grupo, **sin OT** | Se puede «Sacar de ruta». Anulación de origen hace soft delete del ítem borrador | Reutilizar esa idea: soft delete del ítem borrador + descartar pool + cerrar iniciador. No FINALIZADO/REALIZADO | No reponer el ítem en ese borrador. Cola si vencida |
+| Ruta borrador **con OT** ya asignada | Anulación de origen **bloquea**. Completar trabajo usa esa OT | Cerrar sin visita **no** debe dejar OT “realizada”. O se bloquea el cierre hasta sacar de ruta, o se anula el ítem **sin** marcar REALIZADO y sin borrar la OT histórica de otra visita | No reasignar esa OT. Trabajo nuevo, si aplica, se planifica a mano |
+| Ruta **publicada**, ítem `PENDIENTE_ASIGNACION` o `ASIGNADO` (inspectores del día, no empezado) | Sync **no** anula (hay ítem activo). Completar todavía no corrió | **No** completar como REALIZADO. Opciones: (1) exigir que mesa lo saque de la ruta publicada antes de cerrar; (2) cancelar/anular el ítem con motivo administrativo, inspector deja de verlo en Completar. (2) toca la ruta del día: hace falta confirmación extra | No reinsertar en esa ruta publicada. El trabajo, si sigue vencido, vuelve a **pendientes de planificar** |
+| Ruta **en curso**, ítem `EN_PROCESO` (inspector en la visita) | Carrera real con Completar | **409 / bloquear** el cierre documental. Gana la visita si ya se está ejecutando, o se pide finalizar/cancelar Completar primero | No aplica si el cierre no llegó a persistir |
+| Ítem `FINALIZADO` + `REALIZADO` (visita hecha) | Iniciador `CUMPLIDO`; historial de visita | Cierre documental **no disponible**. El historial es el de reinspección. Corregir faltas = edición de actuación | No hay cierre documental que anular |
+| `FINALIZADO` + `NO_REALIZADO` reencolable (local cerrado, clima) | Iniciador vuelve a `PENDIENTE` | Tratar como pendiente de cola: se puede cerrar documental; no contar ese intento como visita de faltas | Igual que pendiente sin ruta, salvo que exista **otro** ítem abierto |
+| `CERRADO_NO_EXISTE_LOCAL` | Cola lógica cerrada | Cierre documental en general **no aplica** (el origen ya no se reprograma). Fuera de este pedido salvo que mesa quiera dejar constancia documental | No reabrir en ruta |
+
+Recomendación de diseño (sigue siendo decisión de producto en publicada/OT): **en borrador y pool, el sistema saca el trabajo al confirmar el cierre; en publicada o en curso, no silenciar al inspector**: bloquear o pedir confirmación de cancelación de ítem. En ningún caso marcar REALIZADO ni crear acta.
+
+### 4.8 Concurrencia: cierre, reapertura y visita
+
+| Cruce | Resultado esperado |
+|-------|-------------------|
+| Dos cierres documentales a la vez | Un vigente. El segundo 409 |
+| Cierre vs Completar REALIZADO | Si la visita commitea primero: el cierre 409 (ya hay reinspección). Si el cierre commitea primero: Completar debe rechazar (iniciador no planificable / no activo) |
+| Cierre vs Completar NO_REALIZADO | El cierre puede ganar si el ítem ya no está EN_PROCESO; no crear resultado de faltas |
+| Anular cierre vs nuevo cierre | Solo un vigente; anular + cerrar otra vez = nuevo evento de auditoría, mismo o distinto expediente |
+| Anular cierre vs visita en curso | Si al anular alguien ya planificó y está EN_PROCESO, no desarmar esa visita |
+| Editar expediente vs anular | Independientes: editar no anula; anular no borra expediente. Unique número/año sigue valiendo |
+| Sync en medio del cierre | El sync no debe crear iniciador si el cierre vigente ya está flushed. Orden: persistir cierre → cerrar iniciador → commit. Elegibilidad del sync lee el cierre |
+
+Índice único de iniciador bloqueante: al pasar a `CERRADO` (inactivo) se **libera** la clave y un sync ingenuo **crearía otro PENDIENTE**. Por eso la elegibilidad **tiene** que excluir cierre documental vigente. Si no, al confirmar el cierre el próximo post-commit de cualquier carga **reabriría** la cola sola.
+
+### 4.9 Qué estado recuperar al anular (sin meterla en una ruta)
+
+Regla: **reabrir gestión, no rehacer la planificación**.
+
+1. Cierre vigente → anulado (histórico).
+2. `fecha_vencimiento` **no** se toca por el solo hecho de anular (las prórrogas siguen siendo las que había).
+3. Clasificación al refrescar:
+   - Si `dias_restantes ≥ 5` → En plazo.
+   - Si 1–4 → Por vencer.
+   - Si 0 / vencida y **no** hay visita REALIZADO → puede volver a Pendiente reinspección **cuando** exista iniciador `PENDIENTE` (creado al anular o en el próximo sync). No asignar grupo, pool ni ruta anteriores.
+4. Si entre el cierre y la anulación alguien cargó una prórroga con días, vale el vencimiento ya recalculado por el CRUD actual.
+5. Si entre medio hubo visita REALIZADO, anular el cierre documental **no aplica** o 409: el trámite ya es de reinspección.
 
 ---
 
@@ -511,6 +627,12 @@ No implementar pantalla en este ticket.
 ### Confirmado por código y/o tests existentes
 
 - Creación, motivos, timing, slices, sync, prórroga 0, revoke PENDIENTE, bloqueo si reinspección usada, historial de visita, roles de menú, KPIs de reinspección realizada, export.
+- `dias_restantes` se calcula en cada GET; `fecha_vencimiento` no la toca el sync ni el GET.
+- Post-commit de Cargar/Completar dispara el mismo sync de cola (no de fechas).
+- CRUD de prórroga: último activo; PATCH/DELETE recalcula vencimiento; bloqueo si visita usada; `expediente` sin `created_by_user_id`.
+- Historial **Ver detalle** ya abre el mismo CRUD de prórrogas que Prórrogas.
+- Inspector no puede PATCH de prórroga (allow-list).
+- `CERRADO` es inactivo y **libera** el único de iniciador: el sync volvería a crear cola si no se excluye el cierre documental.
 - Tests: `test_business_days_ar.py`, `test_notificacion_prorroga_motor.py`, `test_pendientes_sync_notificaciones_vencidas_route.py`, `test_notificacion_iniciador_phase_c.py`, `test_seguimiento_historial_v1_1.py`, `test_acta_seguimiento_cierre` (faltas obligatorias).
 
 ### Ejecutado en este relevamiento (sin BD)
@@ -533,20 +655,23 @@ No implementar pantalla en este ticket.
 
 ## 9. Decisiones funcionales pendientes para Luis
 
-1. **Cierre documental: ¿toda la notificación o por motivo?**  
-   Etapa 1 recomendable para no bloquear: cierra el acta completa. Parcial queda para un ticket posterior con modelo por motivo.
+**Ya acordado:** el cierre documental resuelve la **notificación completa**. Historial: «Faltas subsanadas (por documentación presentada)». Anular desde historial reabre gestión **sin** reinsertar en una ruta concreta.
+
+1. ~~Cierre total vs por motivo~~ — **cerrado:** total.
 
 2. **Si presentan expediente pidiendo reinspección antes de vencer: ¿se puede adelantar a ruta o se espera el vencimiento original?**
 
-3. **Si la notificación ya está en pool o ruta publicada: ¿el cierre documental exige sacarla antes, o el sistema cancela el ítem con motivo administrativo?**
+3. **Ruta publicada / asignada / con OT, aún no ejecutada:** ¿el cierre documental exige que mesa la saque antes, o el sistema cancela el ítem con confirmación extra (sin marcar REALIZADO)? En borrador/pool el relevamiento recomienda que el sistema la saque al confirmar.
 
-4. **Expediente de 0 días: ¿se deja como prórroga 0 con otra etiqueta, o hay tipo nuevo?** Relacionado con (2) y con el cierre documental (3 gestiones: prórroga con días / solicitud de visita sin días / cierre sin visita).
+4. **Expediente de 0 días: ¿se deja como prórroga 0 con otra etiqueta, o hay tipo nuevo?** Sigue separado del cierre: una cosa es pedir visita sin días, otra es cerrar sin visita.
 
-5. **¿Quién puede cerrar por documentación y quién puede deshacerlo?** Hoy admin y usuario ven la pantalla; el inspector no. ¿Solo admin? ¿Usuario de mesa? ¿Doble confirmación?
+5. **¿Quién puede cerrar y quién puede anular?** Hoy `admin` y `usuario` operan la pantalla; el inspector no. ¿Anular solo admin? ¿Mismo perfil de mesa con doble confirmación?
 
-6. **Umbrales En plazo / Por vencer** si mañana el plazo legal deja de ser 5. ¿Siguen 5 y 1–4 restantes, o se redefinen?
+6. **Umbrales En plazo / Por vencer** si mañana el plazo legal deja de ser 5.
 
-7. **Nombre del botón Sincronizar vencimientos** y si se mantiene cuando haya cron verificado.
+7. **Nombre del botón Sincronizar vencimientos.** La observación de que los días se actualizan solos **es el cálculo al consultar**, no el botón. El botón sigue siendo para la cola de reinspección.
+
+8. **Al anular un cierre ya vencido:** ¿crear el iniciador `PENDIENTE` en el mismo request, o dejar que el próximo sync lo materialice? No planificar ruta en ningún caso.
 
 ---
 
@@ -577,14 +702,11 @@ No cerrar al guardar. Confirmación expresa solo en la acción de cierre.
 
 ### Cierre por documentación
 
-Nueva acción, p. ej. **Cerrar por documentación**, visible en En plazo, Por vencer y Pendiente, **aunque el motivo sea Refacciones**, deshabilitada si:
+Nueva acción, p. ej. **Cerrar por documentación**, visible en En plazo, Por vencer y Pendiente, **aunque el motivo sea Refacciones**, deshabilitada si ya hay reinspección REALIZADO, si el ítem está `EN_PROCESO`, y —según decisión 3— si está en ruta publicada.
 
-- ya hay reinspección REALIZADO / resultado de visita;
-- (según Luis) está en ruta publicada.
+Flujo: elegir o cargar expediente → resumen (notificación completa, todos los motivos) → confirmación (“no se creará visita ni reinspección”) → Confirmar.
 
-Flujo: elegir o cargar expediente → resumen de notificación y motivos → texto de confirmación (“no se creará visita ni reinspección”) → Confirmar. Auditoría en pantalla de detalle.
-
-Historial: dos chips. Detalle documental: expediente, fecha, usuario; sin bloque de OT/inspectores/actas de visita.
+Historial: chip «Faltas subsanadas (por documentación presentada)». Detalle: expediente, fecha, usuario que cerró; **sin** OT/inspectores/actas de visita. Acciones: **Editar expediente** (no reabre) y **Anular cierre** (confirmación distinta, no borra el expediente). Tras anular, la fila puede volver a pendientes según plazo; no se asigna sola a una ruta.
 
 ---
 
@@ -595,8 +717,9 @@ Historial: dos chips. Detalle documental: expediente, fecha, usuario; sin bloque
 | Filtro composición motivos | No | Compatible | Contadores/export desalineados si se filtra solo en front |
 | Etiqueta de prórroga 0 días | No | Filas 0 días ya existen | Seguir diciendo “prórroga” en PDF |
 | Tipo expediente nuevo | Sí (enum MySQL) | Dejar 0 días viejos como prórroga o script de reclasificación opt-in | Romper listados que asumen solo `PRORROGA_NOTIFICACION` |
-| Cierre documental | **Sí** (tabla o columnas + estado seguimiento) | No tocar `FALTAS_SUBSANADAS` de visitas | Si se reusa `CUMPLIDO`/resultado con actuación dummy: infla KPI y ensucia historial |
-| Anular iniciador en ruta | Posible sin migración; hay que definir cancelación de `RutaItem` | Ítems ya FINALIZADO no se tocan | Quitar trabajo a un inspector en ruta del día |
+| Cierre documental | **Sí** (tabla de cierre + estado seguimiento) | No tocar `FALTAS_SUBSANADAS` de visitas | Si se reusa `CUMPLIDO` o una visita dummy: infla KPI, bloquea editar prórroga y ensucia historial |
+| Anular cierre | Misma tabla (anulación lógica) | Conservar evento + expediente | Un sync posterior recrea cola si no se filtra el cierre vigente; no reinsertar en ruta |
+| Anular iniciador en ruta | Posible sin migración de esquema; hay que definir cancelación de `RutaItem` | Ítems ya FINALIZADO no se tocan | Quitar trabajo a un inspector en ruta del día |
 | Plazo configurable | Sí (config); no reescribir `plazo_dias` | Conservar fila a fila | Tabs 5/1–4 quedan semánticamente raras |
 | Calendario feriados admin | Sí | Vencimientos ya grabados no se recálculo masivo | Recalcular a mano vs dejar legado |
 
@@ -622,13 +745,15 @@ Backend: parámetro de composición en pendientes expediente + pendientes-notifi
 
 Si se mantiene 0 días: copy de UI, historial y PDF para no afirmar prórroga efectiva; el contador `plazos_otorgados` o se deja de contar filas con 0 días o se aclara. Si tipo nuevo: migración + alta/listado. No adelantar ruta hasta decisión 2.
 
-### Etapa 3 — Cierre documental (núcleo)
+### Etapa 3 — Cierre documental (núcleo) + anulación desde historial
 
-Migración + service de cierre (JWT actor, confirmación, expediente obligatorio, no crear actuación). Sync y listados respetan el cierre. UI acción + confirmación. Historial dos vías. Bloqueo de motivos: ninguno. Tests: en plazo, por vencer, pendiente, mixto de motivos, expediente existente vs nuevo, 409 concurrente, no incrementa KPI de reinspección, no crea OT. Según decisión 3: tests de pool/ruta.
+Migración de cierre (no `CUMPLIDO`, no visita). Service de cierre (JWT, confirmación, expediente, notificación completa, saca cola/pool/borrador según §4.7). Sync y slices **excluyen** cierre vigente. Chip e historial. KPI reinspección intacto.
 
-### Etapa 4 — Corrección de cierre documental
+Misma etapa o inmediata siguiente: **anular** (soft, auditoría, no borrar expediente, no reinsertar en ruta) y **editar expediente vinculado** sin pasar por el recálculo de prórroga salvo que la fila sea prórroga real. Tests de concurrencia con Completar, de `CERRADO` que no reabra el sync, de En plazo/Por vencer/Pendiente, de reapertura según `dias_restantes`.
 
-Permiso, anulación lógica, auditoría, reaparición en pendientes si corresponde. No es etapa 1.
+### Etapa 4 — Permiso fino de anulación (si Luis restringe a admin)
+
+Si anular queda para el mismo rol que cierra, esta etapa no existe. Si es solo admin: guard de rol + UI.
 
 ### Etapa 5 — Plazo configurable y calendario
 
@@ -662,11 +787,16 @@ Usar **base de prueba** y datos ficticios. Verificar `DATABASE_URL` / `TEST_DATA
 **Cierre documental**
 
 - Confirmación cancelada: no cambia nada.
-- Confirmada en plazo: desaparece de En plazo; historial chip documental; expediente visible; `created_by` = usuario JWT; cero filas nuevas en `actuaciones` tipo REINSPECCION; KPI reinspección igual.
-- Con motivo Refacciones: permitido.
-- Ya en pendiente: iniciador no queda PENDIENTE/PLANIFICADO; no hay ítem REALIZADO nuevo.
+- Confirmada en plazo: desaparece de En plazo **aunque el vencimiento sea futuro**; historial chip «Faltas subsanadas (por documentación presentada)»; expediente visible; actor JWT; cero actuaciones REINSPECCION nuevas; KPI igual.
+- Refacciones (sola o con otros): permitido; cierra todo.
+- Pendiente sin ruta: iniciador no queda PENDIENTE/PLANIFICADO; no hay ítem REALIZADO.
+- Pool / ruta borrador: deja de ser trabajo activo (pool descartado / ítem borrador soft-deleted).
 - Segunda confirmación: 409.
-- Ya inspeccionada con faltas: acción no disponible; historial sigue siendo de visita.
+- Ya inspeccionada: acción no disponible.
+- Completar EN_PROCESO: cierre 409.
+- Editar expediente desde historial: cambia número/fecha; **no** reabre ni borra el cierre.
+- Anular cierre: confirmación distinta; expediente sigue; chip vigente desaparece; detalle conserva el evento anulado; si sigue en plazo vuelve a En plazo/Por vencer; si está vencida puede volver a cola **sin** entrar sola a una ruta; un sync posterior **no** la duplica mal.
+- Anular no dispara el motor de prórrogas.
 
 **Plazo (regresión)**
 
@@ -689,4 +819,8 @@ Usar **base de prueba** y datos ficticios. Verificar `DATABASE_URL` / `TEST_DATA
 - No usar `motivo_q` de texto como único criterio de Refacciones.
 - No hacer que el alta de expediente cierre la notificación.
 - No reutilizar el chip `FALTAS_SUBSANADAS` para el cierre documental.
+- No marcar el iniciador `CUMPLIDO` en un cierre sin visita (bloquea el CRUD de prórroga y miente operativamente).
+- No borrar el expediente al anular el cierre.
+- No reinsertar automáticamente en la ruta, grupo o pool de los que salió.
+- No usar el DELETE de prórroga como “deshacer cierre”.
 - No commitear ni desplegar este relevamiento como si fuera un fix.
