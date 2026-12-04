@@ -51,6 +51,22 @@ function trimOpt(value: string): string | undefined {
   return t.length > 0 ? t : undefined;
 }
 
+/** Conserva el union de composición; el spread de la selección lo ensancha a string. */
+function motivoComposicionDeSeleccion(value: string | null | undefined): MotivoComposicion {
+  const seleccion = parseMotivoSeleccion(value);
+  if (seleccion.motivoComposicion === "solo_refacciones") return "solo_refacciones";
+  if (seleccion.motivoComposicion === "sin_refacciones") return "sin_refacciones";
+  return "todos";
+}
+
+type HistorialDocOpts = {
+  contribuyenteQ?: string;
+  calleQ?: string;
+  numeroNotificacion?: string;
+  motivoId?: number;
+  motivoComposicion: MotivoComposicion;
+};
+
 /** Hay al menos un criterio de búsqueda específica (documental). */
 export function historialNotificacionHasSpecificSearch(form: HistorialNotificacionFiltroForm): boolean {
   return Boolean(
@@ -74,13 +90,14 @@ export function historialNotificacionHasDistritoChosen(form: HistorialNotificaci
   return form.distritoId !== "";
 }
 
-function docOptsFromForm(form: HistorialNotificacionFiltroForm) {
+function docOptsFromForm(form: HistorialNotificacionFiltroForm): HistorialDocOpts {
+  const seleccion = parseMotivoSeleccion(form.motivoSeleccion);
   return {
     contribuyenteQ: trimOpt(form.contribuyenteQ),
     calleQ: trimOpt(form.calleQ),
     numeroNotificacion: trimOpt(form.numeroNotificacion),
-    ...parseMotivoSeleccion(form.motivoSeleccion),
-    motivoComposicion: parseMotivoSeleccion(form.motivoSeleccion).motivoComposicion ?? "todos",
+    motivoId: seleccion.motivoId,
+    motivoComposicion: motivoComposicionDeSeleccion(form.motivoSeleccion),
   };
 }
 
