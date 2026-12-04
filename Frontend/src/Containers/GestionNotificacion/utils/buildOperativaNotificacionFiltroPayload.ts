@@ -1,10 +1,14 @@
 /** Payload de filtros operativos compartidos entre tabs de notificación (OPER-RUTA.3). */
 
+import { motivoSeleccionEsTodos } from "./motivoComposicion";
+
 export type OperativaNotificacionFiltroPayload = {
   desde: string | null;
   hasta: string | null;
   numeroNotificacion: string | null;
   calleQ: string | null;
+  /** todos | solo_refacciones | sin_refacciones | motivo:<id> */
+  motivoSeleccion?: string;
 };
 
 function trimOpt(value: string): string | null {
@@ -17,6 +21,7 @@ export function buildOperativaNotificacionFiltroPayload(input: {
   hasta: string | null;
   numeroNotificacion: string;
   calleQ: string;
+  motivoSeleccion?: string;
 }): OperativaNotificacionFiltroPayload {
   const desde = input.desde?.trim() || null;
   const hasta = input.hasta?.trim() || null;
@@ -25,12 +30,17 @@ export function buildOperativaNotificacionFiltroPayload(input: {
     hasta,
     numeroNotificacion: trimOpt(input.numeroNotificacion),
     calleQ: trimOpt(input.calleQ),
+    motivoSeleccion: input.motivoSeleccion || "todos",
   };
 }
 
 export function operativaNotificacionTieneFiltro(payload: OperativaNotificacionFiltroPayload): boolean {
   return Boolean(
-    payload.desde || payload.hasta || payload.numeroNotificacion || payload.calleQ
+    payload.desde ||
+      payload.hasta ||
+      payload.numeroNotificacion ||
+      payload.calleQ ||
+      !motivoSeleccionEsTodos(payload.motivoSeleccion)
   );
 }
 

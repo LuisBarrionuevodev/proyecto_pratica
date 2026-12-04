@@ -4,6 +4,13 @@ import {
   type IActuacionesPendientesExpedienteResponse,
 } from "../../../api/actuacionesPendientesApi";
 import { DEFAULT_BANDEJA_CLIENT_PAGE_SIZE } from "../../../utils/buildClientPaginationSummary";
+import {
+  motivoComposicionQuery,
+  motivoSeleccionEsTodos,
+  motivoSeleccionLabel,
+  parseMotivoSeleccion,
+  type MotivoComposicion,
+} from "./motivoComposicion";
 
 export type HistorialNotificacionPeriodMode = "month" | "range";
 
@@ -22,7 +29,8 @@ export interface HistorialNotificacionFiltroForm {
   numeroNotificacion: string;
   calleQ: string;
   contribuyenteQ: string;
-  motivoId: number | "";
+  /** todos | solo_refacciones | sin_refacciones | motivo:<id>. Excluyente. */
+  motivoSeleccion?: string;
   combinarConPeriodo: boolean;
 }
 
@@ -35,6 +43,7 @@ export interface HistorialNotificacionFiltroPayload {
   motivoId?: number;
   /** Nombre legible del motivo (resumen export PDF). */
   motivoNombre?: string;
+  motivoComposicion?: MotivoComposicion;
 }
 
 function trimOpt(value: string): string | undefined {
@@ -48,7 +57,7 @@ export function historialNotificacionHasSpecificSearch(form: HistorialNotificaci
     trimOpt(form.numeroNotificacion) ||
       trimOpt(form.calleQ) ||
       trimOpt(form.contribuyenteQ) ||
-      form.motivoId !== ""
+      !motivoSeleccionEsTodos(form.motivoSeleccion)
   );
 }
 
@@ -70,7 +79,8 @@ function docOptsFromForm(form: HistorialNotificacionFiltroForm) {
     contribuyenteQ: trimOpt(form.contribuyenteQ),
     calleQ: trimOpt(form.calleQ),
     numeroNotificacion: trimOpt(form.numeroNotificacion),
-    motivoId: form.motivoId === "" ? undefined : form.motivoId,
+    ...parseMotivoSeleccion(form.motivoSeleccion),
+    motivoComposicion: parseMotivoSeleccion(form.motivoSeleccion).motivoComposicion ?? "todos",
   };
 }
 
@@ -110,10 +120,9 @@ export function buildHistorialNotificacionFiltroPayload(
 
   const distritoId = form.distritoId === "" ? null : form.distritoId;
   const doc = docOptsFromForm(form);
-  const motivoNombre =
-    doc.motivoId != null
-      ? motivoCatalog?.find((m) => m.id === doc.motivoId)?.nombre
-      : undefined;
+  const motivoNombre = motivoSeleccionEsTodos(form.motivoSeleccion)
+    ? undefined
+    : motivoSeleccionLabel(form.motivoSeleccion, motivoCatalog ?? []);
 
   let period: HistorialNotificacionAppliedPeriod;
   if (usePeriod) {
@@ -149,6 +158,7 @@ function docOptsFromPayload(payload: HistorialNotificacionFiltroPayload): IActua
     calleQ: payload.calleQ,
     numeroNotificacion: payload.numeroNotificacion,
     motivoId: payload.motivoId,
+    motivoComposicion: motivoComposicionQuery(payload.motivoComposicion),
   };
 }
 
@@ -251,7 +261,9 @@ export function buildHistorialExportFiltrosResumen(payload: HistorialNotificacio
   if (payload.calleQ) out.push(`Calle: ${payload.calleQ}`);
   if (payload.numeroNotificacion) out.push(`Nº notif.: ${payload.numeroNotificacion}`);
   if (payload.motivoNombre) out.push(`Motivo: ${payload.motivoNombre}`);
-  else if (payload.motivoId != null) out.push(`Motivo ID: ${payload.motivoId}`);
+  else if (payload.motivoComposicion && payload.motivoComposicion !== "todos") {
+    out.push(`Motivo: ${motivoSeleccionLabel(payload.motivoComposicion)}`);
+  } else if (payload.motivoId != null) out.push(`Motivo ID: ${payload.motivoId}`);
   return out;
 }
 

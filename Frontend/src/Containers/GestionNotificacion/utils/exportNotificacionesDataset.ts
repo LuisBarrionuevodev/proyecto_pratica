@@ -3,6 +3,7 @@ import {
   fetchAllNotificacionesForExport,
   type NotificacionesExportFilters,
 } from "../../../api/notificacionesExportApi";
+import { motivoComposicionLabel } from "./motivoComposicion";
 import { downloadNotificacionesListadoPdf } from "../../../documentos/notificaciones/downloadNotificacionesListadoPdf";
 import { sliceLabel, type PlazoOperativoSlice } from "../gestionNotificacionPlazo";
 import { downloadNotificacionesExcel } from "./downloadNotificacionesExcel";
@@ -24,6 +25,9 @@ export type ExportNotificacionesOptions = {
   calleQ?: string | null;
   numeroNotificacion?: string | null;
   motivoQ?: string | null;
+  motivoComposicion?: NotificacionesExportFilters["motivoComposicion"];
+  motivoId?: number | null;
+  motivoEtiqueta?: string | null;
 };
 
 function buildFiltrosResumen(filters: NotificacionesExportFilters): string[] {
@@ -38,6 +42,13 @@ function buildFiltrosResumen(filters: NotificacionesExportFilters): string[] {
   if (filters.calleQ) out.push(`Calle: ${filters.calleQ}`);
   if (filters.numeroNotificacion) out.push(`Nº notif.: ${filters.numeroNotificacion}`);
   if (filters.motivoQ) out.push(`Motivo: ${filters.motivoQ}`);
+  if (filters.motivoEtiqueta && filters.motivoEtiqueta !== "Todos") {
+    out.push(`Motivo: ${filters.motivoEtiqueta}`);
+  } else if (filters.motivoComposicion && filters.motivoComposicion !== "todos") {
+    out.push(`Motivo: ${motivoComposicionLabel(filters.motivoComposicion)}`);
+  } else if (filters.motivoId != null) {
+    out.push(`Motivo ID: ${filters.motivoId}`);
+  }
   return out;
 }
 
@@ -66,6 +77,9 @@ export async function exportNotificacionesDataset(options: ExportNotificacionesO
           calleQ: options.calleQ,
           numeroNotificacion: options.numeroNotificacion,
           motivoQ: options.motivoQ,
+          motivoComposicion: options.motivoComposicion,
+          motivoId: options.motivoId,
+          motivoEtiqueta: options.motivoEtiqueta,
         }),
   };
 

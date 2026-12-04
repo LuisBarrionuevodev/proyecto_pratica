@@ -70,6 +70,8 @@ class ActuacionesPendientesFilters(BaseModel):
     motivo_q: Optional[str] = None
     # Historial notificación: filtro exacto por FK motivo (selector en UI).
     motivo_id: Optional[int] = None
+    # Composición de motivos: todos | solo_refacciones | sin_refacciones.
+    motivo_composicion: Optional[str] = None
     # Filtros operativos (En plazo / Por vencer): aplican tras ``plazo_slice`` en service.
     orden_trabajo: Optional[str] = None
     # Solo aplica con ``source_type=notificacion`` en pendientes/expediente.
@@ -121,6 +123,21 @@ class ActuacionesPendientesFilters(BaseModel):
         if value not in {"domicilios", "sin_expediente", "notificaciones"}:
             raise ValueError("tipo inválido.")
         return value
+
+    @field_validator("motivo_composicion")
+    @classmethod
+    def validate_motivo_composicion(cls, v: Optional[str]) -> Optional[str]:
+        from app.domains.actuaciones.utils.notificacion_motivo_composicion import (
+            MOTIVO_COMPOSICION_TODOS,
+            normalize_motivo_composicion,
+        )
+
+        if v is None or v == "":
+            return None
+        normalized = normalize_motivo_composicion(v)
+        if normalized == MOTIVO_COMPOSICION_TODOS:
+            return None
+        return normalized
 
     @field_validator("plazo_slice")
     @classmethod

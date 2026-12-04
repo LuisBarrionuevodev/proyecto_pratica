@@ -81,6 +81,13 @@ import {
 import { GLASS_COLORS, moduleSlicesPanelPaperSx, moduleSlicesTabsSx } from "../../styles/GlassStyles";
 import { fetchDistritosCatalogo, type DistritoCatalogoItem } from "../../api/geolocalizacionApi";
 import { fetchMotivos, type CatalogItem } from "../../api/gridApi";
+import {
+  buildMotivoSeleccionOptions,
+  MOTIVO_TODOS,
+  motivoSeleccionEsTodos,
+  motivoSeleccionLabel,
+  parseMotivoSeleccion,
+} from "./utils/motivoComposicion";
 import { useAppFeedback } from "../../components/feedback";
 import { TableExportBoxStyles, TableExportButtonStyles } from "../../styles/TablasStyle";
 import { applyFormErrorsFromApi } from "../../utils/parseApiError";
@@ -345,6 +352,8 @@ const GestionNotificacionPage = () => {
   const [reinspeccionLoading, setReinspeccionLoading] = useState(false);
   const [reinspeccionError, setReinspeccionError] = useState<string | null>(null);
   const [plazoSlice, setPlazoSlice] = useState<PlazoOperativoSlice>("en_plazo");
+  const [motivoSeleccion, setMotivoSeleccion] = useState(MOTIVO_TODOS);
+  const motivoSeleccionRef = useRef(MOTIVO_TODOS);
 
   const [histPeriodMode, setHistPeriodMode] = useState<HistPeriodMode>("month");
   const [histMes, setHistMes] = useState<number | "">("");
@@ -356,7 +365,6 @@ const GestionNotificacionPage = () => {
   const [histContribQ, setHistContribQ] = useState("");
   const [histCalleQ, setHistCalleQ] = useState("");
   const [histNumNotif, setHistNumNotif] = useState("");
-  const [histMotivoId, setHistMotivoId] = useState<number | "">("");
   const [opDesde, setOpDesde] = useState<string | null>(null);
   const [opHasta, setOpHasta] = useState<string | null>(null);
   const [opNumNotif, setOpNumNotif] = useState("");
@@ -391,11 +399,8 @@ const GestionNotificacionPage = () => {
     [distritosHistorial]
   );
 
-  const motivoSelectOptionsHistorial = useMemo(
-    () => [
-      { value: "", label: "Todos los motivos" },
-      ...motivosHistorial.map((m) => ({ value: String(m.id), label: m.nombre })),
-    ],
+  const motivoSeleccionOptions = useMemo(
+    () => buildMotivoSeleccionOptions(motivosHistorial),
     [motivosHistorial]
   );
 
@@ -486,16 +491,25 @@ const GestionNotificacionPage = () => {
               plazoSlice: slice,
               numeroNotificacion: filters?.numeroNotificacion ?? null,
               calleQ: filters?.calleQ ?? null,
+              ...parseMotivoSeleccion(filters?.motivoSeleccion),
             }),
           (r) => ({ slice, rows: r.items.length, total: r.meta.total })
         );
         const normalized = normalizeNotificacionBandejaItems(resp.items, resp.meta.source_type);
+        const motivoActivo = !motivoSeleccionEsTodos(filters?.motivoSeleccion);
         if (isBase) {
           operativaBaseCacheRef.current[slice] = {
             valid: true,
             snapshot: { items: normalized, total: resp.meta.total },
           };
           setOperativeBaseTotals((prev) => ({ ...prev, [slice]: resp.meta.total }));
+        } else if (motivoActivo) {
+          setOperativeBaseTotals((prev) => ({ ...prev, [slice]: resp.meta.total }));
+        } else {
+          const snap = operativaBaseCacheRef.current[slice];
+          if (snap.valid && snap.snapshot) {
+            setOperativeBaseTotals((prev) => ({ ...prev, [slice]: snap.snapshot!.total }));
+          }
         }
         if (plazoSliceRef.current === slice) {
           setItems(normalized);
@@ -599,20 +613,31 @@ const GestionNotificacionPage = () => {
               hasta: filters?.hasta ?? null,
               numeroNotificacion: filters?.numeroNotificacion ?? null,
               calleQ: filters?.calleQ ?? null,
+              ...parseMotivoSeleccion(filters?.motivoSeleccion),
             }),
           (r) => ({ rows: r.length })
         );
         const normalized = normalizeNotificacionBandejaItems(rows, "notificacion").map(
           mapPendienteReinspeccionNotificacionToGestionRow
         );
+        const motivoActivo = !motivoSeleccionEsTodos(filters?.motivoSeleccion);
         if (isBase) {
           operativaBaseCacheRef.current.reinspeccion = {
             valid: true,
             snapshot: { items: normalized, total: normalized.length },
           };
           setOperativeBaseTotals((prev) => ({ ...prev, reinspeccion: normalized.length }));
+        } else if (motivoActivo) {
+          setOperativeBaseTotals((prev) => ({ ...prev, reinspeccion: normalized.length }));
+        } else {
+          const snap = operativaBaseCacheRef.current.reinspeccion;
+          if (snap.valid && snap.snapshot) {
+            setOperativeBaseTotals((prev) => ({ ...prev, reinspeccion: snap.snapshot!.total }));
+          }
         }
-        setReinspeccionItems(normalized);
+        if (plazoSliceRef.current === "vencidas_o_hoy") {
+          setReinspeccionItems(normalized);
+        }
       } catch (err: unknown) {
         const detail =
           err && typeof err === "object" && "response" in err
@@ -627,12 +652,29 @@ const GestionNotificacionPage = () => {
     [restoreReinspeccionFromBase]
   );
 
+  motivoSeleccionRef.current = motivoSeleccion;
+
+  const payloadOperativo = useCallback(
+    (base: OperativaNotificacionFiltroPayload | null, seleccion: string = motivoSeleccionRef.current) => {
+      const merged = buildOperativaNotificacionFiltroPayload({
+        desde: base?.desde ?? null,
+        hasta: base?.hasta ?? null,
+        numeroNotificacion: base?.numeroNotificacion ?? "",
+        calleQ: base?.calleQ ?? "",
+        motivoSeleccion: seleccion,
+      });
+      return isOperativaNotificacionBaseLoad(merged) ? null : merged;
+    },
+    []
+  );
+
   const handleApplyOperativaFiltro = useCallback(() => {
     const payload = buildOperativaNotificacionFiltroPayload({
       desde: opDesde,
       hasta: opHasta,
       numeroNotificacion: opNumNotif,
       calleQ: opCalleQ,
+      motivoSeleccion,
     });
     setOpApplied(payload);
     opAppliedRef.current = payload;
@@ -647,6 +689,7 @@ const GestionNotificacionPage = () => {
     opHasta,
     opNumNotif,
     opCalleQ,
+    motivoSeleccion,
     loadPlazoSliceData,
     loadPendientesReinspeccionNotificacion,
   ]);
@@ -656,15 +699,59 @@ const GestionNotificacionPage = () => {
     setOpHasta(null);
     setOpNumNotif("");
     setOpCalleQ("");
-    setOpApplied(null);
-    opAppliedRef.current = null;
+    setMotivoSeleccion(MOTIVO_TODOS);
+    motivoSeleccionRef.current = MOTIVO_TODOS;
+    const payload = payloadOperativo(null, MOTIVO_TODOS);
+    setOpApplied(payload);
+    opAppliedRef.current = payload;
     const active = plazoSliceRef.current;
     if (active === "en_plazo" || active === "por_vencer") {
-      void loadPlazoSliceData(active, null);
+      void loadPlazoSliceData(active, payload);
     } else if (active === "vencidas_o_hoy") {
-      void loadPendientesReinspeccionNotificacion(null);
+      void loadPendientesReinspeccionNotificacion(payload);
     }
-  }, [loadPlazoSliceData, loadPendientesReinspeccionNotificacion]);
+  }, [loadPlazoSliceData, loadPendientesReinspeccionNotificacion, payloadOperativo]);
+
+  const composicionInicial = useRef(true);
+  useEffect(() => {
+    if (composicionInicial.current) {
+      composicionInicial.current = false;
+      return;
+    }
+    const payload = payloadOperativo(opAppliedRef.current, motivoSeleccion);
+    setOpApplied(payload);
+    opAppliedRef.current = payload;
+    const active = plazoSliceRef.current;
+    const silent = { silent: true as const };
+    if (active === "en_plazo" || active === "por_vencer") {
+      void loadPlazoSliceData(active, payload);
+    } else if (active === "vencidas_o_hoy") {
+      void loadPendientesReinspeccionNotificacion(payload);
+    }
+    if (active !== "en_plazo") void loadPlazoSliceData("en_plazo", payload, silent);
+    if (active !== "por_vencer") void loadPlazoSliceData("por_vencer", payload, silent);
+    if (active !== "vencidas_o_hoy") void loadPendientesReinspeccionNotificacion(payload, silent);
+    const parsed = parseMotivoSeleccion(motivoSeleccion);
+    setHistorialApplied((prev) =>
+      prev
+        ? {
+            ...prev,
+            motivoId: parsed.motivoId,
+            motivoComposicion: parsed.motivoComposicion ?? MOTIVO_TODOS,
+            motivoNombre: motivoSeleccionEsTodos(motivoSeleccion)
+              ? undefined
+              : motivoSeleccionLabel(motivoSeleccion, motivosHistorial),
+          }
+        : prev
+    );
+    setHistorialPagination((prev) => resetClientPaginationPageIndex(prev));
+  }, [
+    motivoSeleccion,
+    motivosHistorial,
+    payloadOperativo,
+    loadPlazoSliceData,
+    loadPendientesReinspeccionNotificacion,
+  ]);
 
   useEffect(() => {
     const prev = prevPlazoSliceRef.current;
@@ -690,23 +777,26 @@ const GestionNotificacionPage = () => {
 
     plazoSliceRef.current = plazoSlice;
 
+    const filtrosTab = payloadOperativo(opAppliedRef.current);
     if (plazoSlice === "en_plazo" || plazoSlice === "por_vencer") {
       perfLog("notificaciones.tab.fetch", { slice: plazoSlice, tabChanged });
-      void loadPlazoSliceData(plazoSlice, null);
+      void loadPlazoSliceData(plazoSlice, filtrosTab);
     } else if (plazoSlice === "vencidas_o_hoy") {
       perfLog("notificaciones.tab.lazy", { slice: plazoSlice, tabChanged });
-      void loadPendientesReinspeccionNotificacion(null);
+      void loadPendientesReinspeccionNotificacion(filtrosTab);
     }
-  }, [plazoSlice, loadPlazoSliceData, loadPendientesReinspeccionNotificacion]);
+  }, [plazoSlice, loadPlazoSliceData, loadPendientesReinspeccionNotificacion, payloadOperativo]);
 
   useEffect(() => {
     return subscribeGestionNotificacionReinspeccionRefresh(() => {
       invalidateOperativaBaseTabs(MUTATION_INVALIDATE_REINSPECCION);
       if (plazoSliceRef.current === "vencidas_o_hoy") {
-        void loadPendientesReinspeccionNotificacion(null, { forceBaseRefresh: true });
+        void loadPendientesReinspeccionNotificacion(payloadOperativo(opAppliedRef.current), {
+          forceBaseRefresh: true,
+        });
       }
     });
-  }, [invalidateOperativaBaseTabs, loadPendientesReinspeccionNotificacion]);
+  }, [invalidateOperativaBaseTabs, loadPendientesReinspeccionNotificacion, payloadOperativo]);
 
   const loadHistorialDesdeFiltro = useCallback(() => {
     const built = buildHistorialNotificacionFiltroPayload(
@@ -720,7 +810,7 @@ const GestionNotificacionPage = () => {
       numeroNotificacion: histNumNotif,
       calleQ: histCalleQ,
       contribuyenteQ: histContribQ,
-      motivoId: histMotivoId,
+      motivoSeleccion,
       combinarConPeriodo: histCombinarConPeriodo,
       },
       motivosHistorial
@@ -744,7 +834,7 @@ const GestionNotificacionPage = () => {
     histContribQ,
     histCalleQ,
     histNumNotif,
-    histMotivoId,
+    motivoSeleccion,
     histCombinarConPeriodo,
     motivosHistorial,
   ]);
@@ -846,9 +936,13 @@ const GestionNotificacionPage = () => {
       invalidateOperativaBaseTabs(MUTATION_INVALIDATE_ALL_OPERATIVE);
       const active = plazoSliceRef.current;
       if (active === "en_plazo" || active === "por_vencer") {
-        await loadPlazoSliceData(active, null, { forceBaseRefresh: true });
+        await loadPlazoSliceData(active, payloadOperativo(opAppliedRef.current), {
+          forceBaseRefresh: true,
+        });
       } else if (active === "vencidas_o_hoy") {
-        await loadPendientesReinspeccionNotificacion(null, { forceBaseRefresh: true });
+        await loadPendientesReinspeccionNotificacion(payloadOperativo(opAppliedRef.current), {
+          forceBaseRefresh: true,
+        });
       }
       if (historialFiltroAplicado) {
         await recargarHistorialSiAplica();
@@ -876,7 +970,7 @@ const GestionNotificacionPage = () => {
     } finally {
       setSyncLoading(false);
     }
-  }, [invalidateOperativaBaseTabs, loadPlazoSliceData, loadPendientesReinspeccionNotificacion, historialFiltroAplicado, recargarHistorialSiAplica]);
+  }, [invalidateOperativaBaseTabs, loadPlazoSliceData, loadPendientesReinspeccionNotificacion, payloadOperativo, historialFiltroAplicado, recargarHistorialSiAplica]);
 
   const notificacionRows = useMemo(
     () => items.filter((r) => r.source_type === "NOTIFICACION"),
@@ -1286,18 +1380,20 @@ const GestionNotificacionPage = () => {
   );
 
   const refreshOperativaActiva = useCallback(async () => {
+    const filtros = payloadOperativo(opAppliedRef.current);
     if (esTabReinspeccionOperativa) {
-      await loadPendientesReinspeccionNotificacion(null, { forceBaseRefresh: true });
+      await loadPendientesReinspeccionNotificacion(filtros, { forceBaseRefresh: true });
       return;
     }
     if (plazoSlice === "en_plazo" || plazoSlice === "por_vencer") {
-      await loadPlazoSliceData(plazoSlice, null, { forceBaseRefresh: true });
+      await loadPlazoSliceData(plazoSlice, filtros, { forceBaseRefresh: true });
     }
   }, [
     esTabReinspeccionOperativa,
     plazoSlice,
     loadPendientesReinspeccionNotificacion,
     loadPlazoSliceData,
+    payloadOperativo,
   ]);
 
   const renderOperativaToolbarRefresh = useCallback(
@@ -1395,6 +1491,8 @@ const GestionNotificacionPage = () => {
             plazoSlice === "total" && historialFiltroAplicado && historialApplied
               ? historialApplied
               : null,
+          ...parseMotivoSeleccion(motivoSeleccion),
+          motivoEtiqueta: motivoSeleccionLabel(motivoSeleccion, motivosHistorial),
         });
         feedback.success("Exportación generada");
         setExportOpen(false);
@@ -1407,7 +1505,7 @@ const GestionNotificacionPage = () => {
         setExportLoading(false);
       }
     },
-    [feedback, historialApplied, historialFiltroAplicado, plazoSlice]
+    [feedback, historialApplied, historialFiltroAplicado, motivoSeleccion, motivosHistorial, plazoSlice]
   );
 
   return (
@@ -1559,6 +1657,17 @@ const GestionNotificacionPage = () => {
                 variant="outlined"
               />
             </Box>
+            <Box sx={filtroItemStyles}>
+              <AppSelect
+                appearance="dense"
+                fullWidth
+                label="Motivo"
+                value={motivoSeleccion}
+                onChange={(e) => setMotivoSeleccion(String(e.target.value))}
+                variant="outlined"
+                options={motivoSeleccionOptions}
+              />
+            </Box>
           </Box>
           <Box sx={filtroButtonsStyles}>
             <Button
@@ -1642,13 +1751,11 @@ const GestionNotificacionPage = () => {
                 <AppSelect
                   appearance="dense"
                   fullWidth
-                  label="Motivo / infracción"
-                  value={histMotivoId === "" ? "" : String(histMotivoId)}
-                  onChange={(e) =>
-                    setHistMotivoId(e.target.value === "" ? "" : Number(e.target.value))
-                  }
+                  label="Motivo"
+                  value={motivoSeleccion}
+                  onChange={(e) => setMotivoSeleccion(String(e.target.value))}
                   variant="outlined"
-                  options={motivoSelectOptionsHistorial}
+                  options={motivoSeleccionOptions}
                 />
               </Box>
             </Box>
@@ -1663,7 +1770,7 @@ const GestionNotificacionPage = () => {
               numeroNotificacion: histNumNotif,
               calleQ: histCalleQ,
               contribuyenteQ: histContribQ,
-              motivoId: histMotivoId,
+              motivoSeleccion,
               combinarConPeriodo: histCombinarConPeriodo,
             }) && (
               <FormControlLabel
@@ -1789,7 +1896,8 @@ const GestionNotificacionPage = () => {
                   setHistContribQ("");
                   setHistCalleQ("");
                   setHistNumNotif("");
-                  setHistMotivoId("");
+                  setMotivoSeleccion(MOTIVO_TODOS);
+                  motivoSeleccionRef.current = MOTIVO_TODOS;
                   setHistorialFiltroAplicado(false);
                   setHistorialMeta(null);
                   setHistorialRows([]);

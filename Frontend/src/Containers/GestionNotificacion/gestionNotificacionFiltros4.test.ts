@@ -25,8 +25,8 @@ describe("FILTROS-4 Notificaciones Historial paginación UI", () => {
     expect(s).toContain("buildClientPaginationSummary");
     expect(s).toContain("BandejaTableSummary");
     expect(s).toContain("onPaginationChange={setHistorialPagination}");
-    expect(s).toContain("motivoSelectOptionsHistorial");
-    expect(s).toContain("Todos los motivos");
+    expect(s).toContain("motivoSeleccionOptions");
+    expect(s).toContain('label="Motivo"');
     expect(s).toContain("fetchMotivos");
     expect(s).toContain("manualPagination");
     expect(s).toContain("rowCount={historialMeta?.total");

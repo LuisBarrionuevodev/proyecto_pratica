@@ -27,7 +27,7 @@ const emptyForm = {
   numeroNotificacion: "",
   calleQ: "",
   contribuyenteQ: "",
-  motivoId: "" as const,
+  motivoSeleccion: "todos",
   combinarConPeriodo: false,
 };
 

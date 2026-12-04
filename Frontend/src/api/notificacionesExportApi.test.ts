@@ -8,7 +8,10 @@ vi.mock("./actuacionesPendientesApi", () => ({
   getPendientesReinspeccionNotificacion: vi.fn(async () => []),
 }));
 
-import { getActuacionesPendientesExpediente } from "./actuacionesPendientesApi";
+import {
+  getActuacionesPendientesExpediente,
+  getPendientesReinspeccionNotificacion,
+} from "./actuacionesPendientesApi";
 import { fetchAllNotificacionesForExport } from "./notificacionesExportApi";
 import type { HistorialNotificacionFiltroPayload } from "../Containers/GestionNotificacion/utils/buildHistorialNotificacionFiltroPayload";
 
@@ -95,7 +98,7 @@ describe("FILTROS-2 fetchAllNotificacionesForExport historial", () => {
       distritoId: 3,
       calleQ: "Corrientes",
       contribuyenteQ: "Pérez",
-      motivoQ: "higiene",
+      motivoId: 20,
     };
 
     await fetchAllNotificacionesForExport({
@@ -114,9 +117,38 @@ describe("FILTROS-2 fetchAllNotificacionesForExport historial", () => {
         omitirRangoFecha: true,
         calleQ: "Corrientes",
         contribuyenteQ: "Pérez",
-        motivoQ: "higiene",
+        motivoId: 20,
       })
     );
+  });
+
+  it("envía la composición en plazo y en la cola de reinspección", async () => {
+    await fetchAllNotificacionesForExport({
+      desde: "2026-03-01",
+      hasta: "2026-03-31",
+      plazoSlice: "en_plazo",
+      motivoComposicion: "sin_refacciones",
+    });
+    expect(getActuacionesPendientesExpediente).toHaveBeenCalledWith(
+      "2026-03-01",
+      "2026-03-31",
+      "notificacion",
+      null,
+      expect.objectContaining({
+        plazoSlice: "en_plazo",
+        motivoComposicion: "sin_refacciones",
+      })
+    );
+
+    await fetchAllNotificacionesForExport({
+      desde: "2026-03-01",
+      hasta: "2026-03-31",
+      plazoSlice: "vencidas_o_hoy",
+      motivoComposicion: "solo_refacciones",
+    });
+    expect(getPendientesReinspeccionNotificacion).toHaveBeenCalledWith({
+      motivoComposicion: "solo_refacciones",
+    });
   });
 
   it("sin historialAppliedPayload usa período del diálogo", async () => {

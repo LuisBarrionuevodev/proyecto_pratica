@@ -13,6 +13,7 @@ from sqlalchemy.orm import aliased
 from app.database import db
 from app.domains.rutas_trabajo.services.auth_service import validate_actor_user_id
 from app.models import Actuaciones, Domicilio, IniciadorRuta, Notificacion, OrdenTrabajo, RutaItem
+from app.models.notificacion_motivo import notificacion_motivo
 from app.domains.rutas_trabajo.services.iniciador_domicilio_service import (
     resolve_domicilio_operativo_para_iniciador,
 )
@@ -24,6 +25,9 @@ from app.domains.actuaciones.utils.actuaciones_bandeja_eager import apply_bandej
 from app.domains.actuaciones.utils.actuacion_base_workflow_documental import (
     actuacion_equivale_a_inspeccion_para_workflow_documental,
     filtro_sql_actuacion_base_workflow_documental,
+)
+from app.domains.actuaciones.utils.notificacion_motivo_composicion import (
+    criterio_sql_motivo_composicion,
 )
 from app.utils.actas import acta_6
 
@@ -514,6 +518,8 @@ def list_reinspeccion_notificacion_operativas(
     numero_notificacion: str | None = None,
     calle_q: str | None = None,
     orden_trabajo: str | None = None,
+    motivo_composicion: str | None = None,
+    motivo_id: int | None = None,
 ) -> list[Actuaciones]:
     """
     Lista actuaciones base de nueva inspección con iniciador `REINSPECCION_NOTIFICACION` en cola
@@ -532,6 +538,8 @@ def list_reinspeccion_notificacion_operativas(
         numero_notificacion: subcadena sobre ``Notificacion.numero_acta``.
         calle_q: subcadena case-insensitive en ``domicilio.calle`` (AND sobre elegibilidad RN).
         orden_trabajo: OT exacta normalizada con ``acta_6`` (AND sobre elegibilidad RN).
+        motivo_composicion: ``solo_refacciones`` o ``sin_refacciones``. ``todos`` no recorta.
+        motivo_id: la notificación incluye ese motivo. Incluye combinaciones; no equivale a solo refacciones.
     """
     today = date.today()
     subq_reinsp = _subq_reinsp_exitosa_misma_notificacion()
@@ -591,4 +599,16 @@ def list_reinspeccion_notificacion_operativas(
         if not ot:
             return []
         q = q.filter(Actuaciones.orden_trabajo_id == int(ot.id))
+    if motivo_id is not None and int(motivo_id) > 0:
+        q = q.filter(
+            exists().where(
+                and_(
+                    notificacion_motivo.c.notificacion_id == Notificacion.id,
+                    notificacion_motivo.c.motivo == int(motivo_id),
+                )
+            )
+        )
+    criterio_composicion = criterio_sql_motivo_composicion(Notificacion.id, motivo_composicion)
+    if criterio_composicion is not None:
+        q = q.filter(criterio_composicion)
     return q.order_by(Actuaciones.id.desc()).all()

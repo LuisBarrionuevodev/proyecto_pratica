@@ -85,6 +85,8 @@ def get_pendientes_notificacion():
         numero_notificacion=filters.numero_notificacion,
         calle_q=filters.calle_q,
         orden_trabajo=filters.orden_trabajo,
+        motivo_composicion=filters.motivo_composicion,
+        motivo_id=filters.motivo_id,
     )
     query_ms = query_timer.elapsed_ms()
     rows_base = len(acts)

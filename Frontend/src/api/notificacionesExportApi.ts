@@ -12,6 +12,10 @@ import {
   historialPayloadToExpedienteCall,
   type HistorialNotificacionFiltroPayload,
 } from "../Containers/GestionNotificacion/utils/buildHistorialNotificacionFiltroPayload";
+import {
+  motivoComposicionQuery,
+  type MotivoComposicion,
+} from "../Containers/GestionNotificacion/utils/motivoComposicion";
 
 export type NotificacionesExportFilters = {
   desde: string;
@@ -27,6 +31,9 @@ export type NotificacionesExportFilters = {
   calleQ?: string | null;
   numeroNotificacion?: string | null;
   motivoQ?: string | null;
+  motivoComposicion?: MotivoComposicion | null;
+  motivoId?: number | null;
+  motivoEtiqueta?: string | null;
 };
 
 /**
@@ -37,7 +44,10 @@ export async function fetchAllNotificacionesForExport(
   filters: NotificacionesExportFilters
 ): Promise<IActuacionesPendientesItem[]> {
   if (filters.plazoSlice === "vencidas_o_hoy") {
-    const rein = await getPendientesReinspeccionNotificacion();
+    const rein = await getPendientesReinspeccionNotificacion({
+      motivoComposicion: motivoComposicionQuery(filters.motivoComposicion),
+      motivoId: filters.motivoId,
+    });
     return normalizeNotificacionBandejaItems(rein, "notificacion");
   }
 
@@ -64,6 +74,8 @@ export async function fetchAllNotificacionesForExport(
     calleQ: filters.calleQ?.trim() || undefined,
     numeroNotificacion: filters.numeroNotificacion?.trim() || undefined,
     motivoQ: filters.motivoQ?.trim() || undefined,
+    motivoComposicion: motivoComposicionQuery(filters.motivoComposicion),
+    motivoId: filters.motivoId,
     plazoSlice:
       filters.plazoSlice === "en_plazo" || filters.plazoSlice === "por_vencer"
         ? filters.plazoSlice

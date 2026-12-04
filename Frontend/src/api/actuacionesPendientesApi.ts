@@ -245,6 +245,9 @@ export type IPendientesReinspeccionNotificacionOpts = {
   numeroNotificacion?: string | null;
   calleQ?: string | null;
   ordenTrabajo?: string | null;
+  motivoComposicion?: "solo_refacciones" | "sin_refacciones" | "todos" | null;
+  /** Incluye combinaciones con ese motivo. Excluyente respecto de la composición. */
+  motivoId?: number | null;
 };
 
 /**
@@ -262,6 +265,10 @@ export const getPendientesReinspeccionNotificacion = async (
   if (cq) params.calle_q = cq;
   const ot = opts?.ordenTrabajo?.trim();
   if (ot) params.orden_trabajo = ot;
+  if (opts?.motivoComposicion && opts.motivoComposicion !== "todos") {
+    params.motivo_composicion = opts.motivoComposicion;
+  }
+  if (opts?.motivoId != null && opts.motivoId > 0) params.motivo_id = String(opts.motivoId);
   const { data } = await apiClient.get<IActuacionesPendientesItem[]>("/actuaciones/pendientes-notificacion", {
     params,
   });
@@ -301,6 +308,8 @@ export type IActuacionesPendientesExpedienteOpts = {
   numeroNotificacion?: string | null;
   /** Historial: FK exacta sobre notificacion_motivo. */
   motivoId?: number | null;
+  /** Composición: solo_refacciones | sin_refacciones. `todos` no se envía. */
+  motivoComposicion?: "solo_refacciones" | "sin_refacciones" | "todos" | null;
   /** Legacy texto; no enviar desde Historial nuevo. */
   motivoQ?: string | null;
   /** Solo con ``source_type=notificacion`` en pendientes/expediente operativo. */
@@ -338,6 +347,9 @@ export const getActuacionesPendientesExpediente = async (
   const nc = opts?.numeroComprobacion?.trim();
   if (nc) params.numero_comprobacion = nc;
   if (opts?.motivoId != null && opts.motivoId > 0) params.motivo_id = String(opts.motivoId);
+  if (opts?.motivoComposicion && opts.motivoComposicion !== "todos") {
+    params.motivo_composicion = opts.motivoComposicion;
+  }
   const mq = opts?.motivoQ?.trim();
   if (mq) params.motivo_q = mq;
   const otc = opts?.ordenTrabajo?.trim();

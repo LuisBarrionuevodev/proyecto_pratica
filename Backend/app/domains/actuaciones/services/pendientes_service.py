@@ -40,6 +40,10 @@ from app.domains.actuaciones.utils.actuaciones_bandeja_eager import (
     apply_bandeja_grid_eager,
     reload_actuaciones_bandeja_eager,
 )
+from app.domains.actuaciones.utils.notificacion_motivo_composicion import (
+    criterio_sql_motivo_composicion,
+    filter_actuaciones_por_motivo_composicion,
+)
 from app.domains.actuaciones.utils.notificacion_plazo_slice import (
     filter_actuaciones_notificacion_por_plazo_slice,
 )
@@ -462,6 +466,13 @@ def _apply_historial_documental_sql(query, filters: ActuacionesPendientesFilters
                 )
             )
         )
+
+    criterio_composicion = criterio_sql_motivo_composicion(
+        Actuaciones.notificacion_id,
+        filters.motivo_composicion,
+    )
+    if criterio_composicion is not None:
+        query = query.filter(criterio_composicion)
 
     return query
 
@@ -913,6 +924,8 @@ def get_pendientes_expediente(filters: ActuacionesPendientesFilters) -> List[Act
         and (filters.calle_q or filters.orden_trabajo)
     ):
         acts = _filter_actuaciones_operativos_calle_ot(acts, filters)
+    if source_type == "notificacion":
+        acts = filter_actuaciones_por_motivo_composicion(acts, filters.motivo_composicion)
     return acts
 
 

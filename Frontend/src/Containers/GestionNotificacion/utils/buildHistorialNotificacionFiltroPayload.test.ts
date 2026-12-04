@@ -21,7 +21,7 @@ const emptyForm = {
   numeroNotificacion: "",
   calleQ: "",
   contribuyenteQ: "",
-  motivoId: "" as const,
+  motivoSeleccion: "todos",
   combinarConPeriodo: false,
 };
 
@@ -50,7 +50,7 @@ describe("buildHistorialNotificacionFiltroPayload", () => {
         ...emptyForm,
         mes: 7,
         anio: 2026,
-        motivoId: 10,
+        motivoSeleccion: "motivo:10",
       },
       MOTIVOS_CATALOG
     );
@@ -113,7 +113,7 @@ describe("buildHistorialNotificacionFiltroPayload", () => {
   });
 
   it("detecta búsqueda específica por motivo_id", () => {
-    expect(historialNotificacionHasSpecificSearch({ ...emptyForm, motivoId: 10 })).toBe(true);
+    expect(historialNotificacionHasSpecificSearch({ ...emptyForm, motivoSeleccion: "motivo:10" })).toBe(true);
     expect(historialNotificacionHasSpecificSearch(emptyForm)).toBe(false);
   });
 });
@@ -148,9 +148,34 @@ describe("historialPayloadToExpedienteCall", () => {
     expect(call.opts.pageSize).toBe(10);
   });
 
+  it("Solo refacciones o Sin refacciones alcanzan para consultar sin otro motivo", () => {
+    expect(
+      historialNotificacionHasSpecificSearch({
+        ...emptyForm,
+        motivoSeleccion: "solo_refacciones",
+      })
+    ).toBe(true);
+    const solo = buildHistorialNotificacionFiltroPayload({
+      ...emptyForm,
+      motivoSeleccion: "solo_refacciones",
+    });
+    expect(solo.ok).toBe(true);
+    if (!solo.ok) return;
+    const call = historialPayloadToExpedienteCall(solo.payload);
+    expect(call.opts.motivoComposicion).toBe("solo_refacciones");
+    expect(call.opts.motivoId).toBeUndefined();
+    expect(call.opts.omitirRangoFecha).toBe(true);
+
+    const sin = buildHistorialNotificacionFiltroPayload({
+      ...emptyForm,
+      motivoSeleccion: "sin_refacciones",
+    });
+    expect(sin.ok).toBe(true);
+  });
+
   it("motivo_id en opts, no motivo_q", () => {
     const r = buildHistorialNotificacionFiltroPayload(
-      { ...emptyForm, motivoId: 20 },
+      { ...emptyForm, motivoSeleccion: "motivo:20" },
       MOTIVOS_CATALOG
     );
     expect(r.ok).toBe(true);
