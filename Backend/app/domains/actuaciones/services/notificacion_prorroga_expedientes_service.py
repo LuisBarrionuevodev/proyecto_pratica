@@ -16,6 +16,10 @@ from app.domains.actuaciones.services.notificacion_plazo_expediente_edit_service
     evaluar_expediente_prorroga_permisos,
     evaluar_notificacion_edicion_permisos,
 )
+from app.domains.actuaciones.services.notificacion_solicitud_inspeccion_service import (
+    listar_solicitudes_vigentes,
+)
+from app.domains.actuaciones.utils.solicitud_inspeccion_sql import hay_solicitud_inspeccion_vigente
 
 
 def _expediente_prorroga_to_item(ex: Expediente, *, notificacion_id: int) -> Dict[str, Any]:
@@ -38,8 +42,8 @@ def _expediente_prorroga_to_item(ex: Expediente, *, notificacion_id: int) -> Dic
 
 def list_notificacion_prorroga_expedientes_for_actuacion(actuacion_id: int) -> Dict[str, Any]:
     """
-    Lista expedientes ``PRORROGA_NOTIFICACION`` de la notificación vinculada a la actuación,
-    más métricas de plazo en ``Notificacion``.
+    Lista expedientes ``PRORROGA_NOTIFICACION`` y solicitudes de inspección vigentes.
+    ``plazos_otorgados`` cuenta solo prórrogas. La solicitud no suma días.
 
     Parámetros:
         actuacion_id: PK de la actuación (misma clave que usa la bandeja / modal).
@@ -71,18 +75,21 @@ def list_notificacion_prorroga_expedientes_for_actuacion(actuacion_id: int) -> D
     )
 
     items = [_expediente_prorroga_to_item(ex, notificacion_id=int(noti.id)) for ex in expedientes]
+    plazos_otorgados = len(items)
+    items.extend(listar_solicitudes_vigentes(int(noti.id)))
 
     plazo_notificacion: Dict[str, Any] = {
         "plazo_legal_dias": noti.plazo_dias,
         "prorroga_total_dias": noti.prorroga_dias,
         "fecha_notificacion": noti.fecha_notificacion.isoformat() if noti.fecha_notificacion else None,
         "fecha_vencimiento": noti.fecha_vencimiento.isoformat() if noti.fecha_vencimiento else None,
+        "prorrogas_suspendidas": hay_solicitud_inspeccion_vigente(int(noti.id)),
     }
 
     return {
         "actuacion_id": act.id,
         "notificacion_id": noti.id,
-        "plazos_otorgados": len(items),
+        "plazos_otorgados": plazos_otorgados,
         "plazo_notificacion": plazo_notificacion,
         "items": items,
         "edicion": evaluar_notificacion_edicion_permisos(act),

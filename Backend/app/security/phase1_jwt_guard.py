@@ -42,6 +42,14 @@ _PHASE1_METHOD_PATH: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     ("DELETE", re.compile(r"^/actuaciones/\d+$")),
     ("POST", re.compile(r"^/actuaciones/\d+/expediente$")),
     (
+        "PATCH",
+        re.compile(r"^/actuaciones/\d+/notificacion/solicitudes-inspeccion/\d+$"),
+    ),
+    (
+        "DELETE",
+        re.compile(r"^/actuaciones/\d+/notificacion/solicitudes-inspeccion/\d+$"),
+    ),
+    (
         "POST",
         re.compile(
             r"^/actuaciones/\d+/comprobacion/declarar-sin-expediente-envio$"

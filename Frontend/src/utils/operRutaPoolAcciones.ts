@@ -69,7 +69,7 @@ export const MENSAJE_GESTIONAR_DESDE_RUTA_TRABAJO = "Gestionar desde Ruta de Tra
 
 /** Etiquetas visibles en bandejas operativas y modal (VIS-OPER.1). */
 export const OPER_RUTA_LABELS = {
-  DAR_PRORROGA: "Dar prórroga",
+  DAR_PRORROGA: "Gestionar notificación",
   GESTIONAR_EN_RUTA: "Gestionar en ruta",
   SACAR_DE_RUTA: "Sacar de ruta",
   MODAL_TITULO: "Gestionar en ruta",

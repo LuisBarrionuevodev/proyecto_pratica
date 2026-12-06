@@ -17,6 +17,7 @@ class Expediente(db.Model):
             "RESPUESTA_OFICIO",
             "PRORROGA_NOTIFICACION",
             "OTRO",
+            "SOLICITUD_INSPECCION",
             name="tipo_expediente_enum",
         ),
         nullable=True,

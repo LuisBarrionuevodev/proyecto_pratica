@@ -12,7 +12,10 @@ from app.domains.actuaciones.services.notificacion_plazo_expediente_edit_service
     evaluar_notificacion_edicion_permisos,
     update_notificacion_prorroga_expediente,
 )
-from app.domains.actuaciones.services.notificacion_timing_service import inicializar_timing_notificacion
+from app.domains.actuaciones.services.notificacion_timing_service import (
+    calcular_fecha_vencimiento,
+    inicializar_timing_notificacion,
+)
 from app.models import Actuaciones, Domicilio, Expediente, IniciadorRuta, Notificacion, OrdenTrabajo, User
 from tests.helpers.fixture_isolation import unique_ot_numero
 from sqlalchemy import inspect, text
@@ -280,7 +283,32 @@ def test_evaluar_permisos_bloqueo_si_reinspeccion_cumplida(app) -> None:
             db.session.rollback()
 
 
+def _fila_plazo_en_conexion_nueva(expediente_id: int):
+    """Lee el expediente y el vencimiento en una conexión que no comparte el snapshot del test."""
+    with db.engine.connect() as fresh:
+        return fresh.execute(
+            text(
+                """
+                SELECT e.deleted_at AS deleted_at,
+                       n.fecha_vencimiento AS fecha_vencimiento,
+                       n.prorroga_dias AS prorroga_dias
+                FROM expediente e
+                JOIN notificacion n ON n.id = e.notificacion_id
+                WHERE e.id = :eid
+                """
+            ),
+            {"eid": int(expediente_id)},
+        ).mappings().one()
+
+
 def test_delete_expediente_prorroga_ok_recuenta_plazo(app, client, auth_headers):
+    """
+    El DELETE HTTP tiene que correr dentro del app context que confirmó la fila.
+
+    La fixture ``service_actor`` deja abierta una transacción REPEATABLE READ anterior.
+    El cliente de prueba reutiliza ese contexto si el request se hace después de salir
+    de este bloque, y entonces la ruta no ve la actuación (404) aunque otra conexión sí.
+    """
     with app.app_context():
         try:
             act = _act_noti_con_dom()
@@ -294,22 +322,37 @@ def test_delete_expediente_prorroga_ok_recuenta_plazo(app, client, auth_headers)
                     "prorroga_dias": 3,
                 },
             )
-            act2 = Actuaciones.query.get(aid)
+            act2 = db.session.get(Actuaciones, aid)
+            assert act2 is not None
+            noti = db.session.get(Notificacion, int(act2.notificacion_id))
+            assert noti is not None and noti.fecha_notificacion is not None
+            vencimiento_con_prorroga = noti.fecha_vencimiento
+            esperado_sin_prorroga = calcular_fecha_vencimiento(
+                noti.fecha_notificacion,
+                int(noti.plazo_dias or 0),
+                0,
+            )
+            assert vencimiento_con_prorroga != esperado_sin_prorroga
             ex_row = Expediente.query.filter_by(notificacion_id=act2.notificacion_id).first()
+            assert ex_row is not None
             eid = ex_row.id
+
+            resp = client.delete(
+                f"/actuaciones/{aid}/notificacion/expedientes-prorroga/{eid}",
+                headers=auth_headers,
+            )
+            assert resp.status_code == 200, resp.get_data(as_text=True)
+            body = resp.get_json()
+            assert body["ok"] is True
+            assert body["plazo_notificacion"]["prorroga_total_dias"] == 0
+            assert body["plazo_notificacion"]["fecha_vencimiento"] == esperado_sin_prorroga.isoformat()
+
+            fila = _fila_plazo_en_conexion_nueva(eid)
+            assert fila["deleted_at"] is not None
+            assert fila["fecha_vencimiento"] == esperado_sin_prorroga
+            assert int(fila["prorroga_dias"] or 0) == 0
         finally:
             db.session.rollback()
-
-    resp = client.delete(f"/actuaciones/{aid}/notificacion/expedientes-prorroga/{eid}", headers=auth_headers)
-    assert resp.status_code == 200, resp.get_data(as_text=True)
-    j = resp.get_json()
-    assert j["ok"] is True
-    assert j["plazo_notificacion"]["prorroga_total_dias"] == 0
-
-    with app.app_context():
-        ex_db = db.session.get(Expediente, eid)
-        assert ex_db is not None
-        assert ex_db.deleted_at is not None
 
 
 def test_delete_expediente_prorroga_bloqueado_si_reinspeccion_cumplida(app, client, auth_headers):
@@ -328,6 +371,10 @@ def test_delete_expediente_prorroga_bloqueado_si_reinspeccion_cumplida(app, clie
             )
             ex_row = Expediente.query.filter_by(notificacion_id=act.notificacion_id).first()
             eid = ex_row.id
+            noti = db.session.get(Notificacion, int(act.notificacion_id))
+            assert noti is not None
+            vencimiento = noti.fecha_vencimiento
+            prorroga = int(noti.prorroga_dias or 0)
             ini = IniciadorRuta(
                 tipo_iniciador="REINSPECCION_NOTIFICACION",
                 estado_iniciador="CUMPLIDO",
@@ -342,11 +389,18 @@ def test_delete_expediente_prorroga_bloqueado_si_reinspeccion_cumplida(app, clie
             db.session.add(ini)
             db.session.commit()
             aid = act.id
+
+            resp = client.delete(
+                f"/actuaciones/{aid}/notificacion/expedientes-prorroga/{eid}",
+                headers=auth_headers,
+            )
+            assert resp.status_code == 400
+            fila = _fila_plazo_en_conexion_nueva(eid)
+            assert fila["deleted_at"] is None
+            assert fila["fecha_vencimiento"] == vencimiento
+            assert int(fila["prorroga_dias"] or 0) == prorroga
         finally:
             db.session.rollback()
-
-    resp = client.delete(f"/actuaciones/{aid}/notificacion/expedientes-prorroga/{eid}", headers=auth_headers)
-    assert resp.status_code == 400
 
 
 def test_update_expediente_service_value_error_sin_fecha_notificacion(app) -> None:

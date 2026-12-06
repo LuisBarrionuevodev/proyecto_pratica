@@ -52,6 +52,8 @@ export interface IActuacionesPendientesItem extends IActuacionListItem {
   iniciador_id?: number | null;
   /** Suma de días de prórroga activos (`Notificacion.prorroga_dias`). */
   notificacion_prorroga_dias?: number | null;
+  /** Solicitud de inspección vigente: no va a En plazo ni Por vencer. */
+  solicitud_inspeccion_vigente?: boolean;
   /** Clave estable para MRT (p. ej. `{actuacion_id}-{iniciador_id}`). */
   bandeja_row_key?: string | null;
   /** OPER-RUTA.3: estado read-only pool/ruta. */
@@ -199,6 +201,8 @@ export interface ICreateExpedienteRequest {
   /** Obligatorio si la actuación tiene notificación y comprobación (misma fila). */
   source_type?: "NOTIFICACION" | "COMPROBACION";
   prorroga_dias?: number;
+  /** Alta de solicitud anticipada. No envía días ni mueve el vencimiento. */
+  tipo_gestion?: "SOLICITUD_INSPECCION";
 }
 
 export interface ICreateExpedienteResponse {
@@ -211,7 +215,11 @@ export interface ICreateExpedienteResponse {
     fecha_expediente?: string | null;
     expediente_anio: string;
     source_type?: "NOTIFICACION" | "COMPROBACION";
-    next_state_hint?: "PENDIENTE_REINSPECCION" | "EN_PLAZO" | "ESPERANDO_OFICIO";
+    next_state_hint?:
+      | "PENDIENTE_REINSPECCION"
+      | "EN_PLAZO"
+      | "ESPERANDO_OFICIO"
+      | "SOLICITUD_INSPECCION_REGISTRADA";
     reinspeccion_due_date?: string | null;
     plazo_dias?: number | null;
     prorroga_dias?: number | null;
@@ -646,6 +654,8 @@ export interface INotificacionPlazoNotificacionResumen {
   prorroga_total_dias: number | null;
   fecha_notificacion: string | null;
   fecha_vencimiento: string | null;
+  /** True mientras una solicitud vigente suspende la edición de las prórrogas. El vencimiento guardado no cambia. */
+  prorrogas_suspendidas?: boolean;
 }
 
 /** Permisos de edición (GET expedientes-prorroga). */
@@ -655,6 +665,7 @@ export interface INotificacionEdicionPermisos {
   /** True si la reinspección por notificación ya fue completada operativamente. */
   notificacion_usada_como_iniciador?: boolean;
   reinspeccion_operativamente_usada?: boolean;
+  prorrogas_suspendidas?: boolean;
   motivos_bloqueo_expediente: string[];
   motivos_bloqueo_eliminar_expediente?: string[];
 }
@@ -704,6 +715,44 @@ export async function patchNotificacionProrrogaExpediente(
     expediente_id: number;
     plazo_notificacion: INotificacionPlazoNotificacionResumen;
   }>(`/actuaciones/${actuacionId}/notificacion/expedientes-prorroga/${expedienteId}`, body);
+  return data;
+}
+
+export type INotificacionSolicitudPatchBody = {
+  numero_expediente: string;
+  fecha_expediente: string;
+};
+
+/** PATCH solicitud de inspección: número y fecha. No modifica el vencimiento. */
+export async function patchNotificacionSolicitudInspeccion(
+  actuacionId: number,
+  expedienteId: number,
+  body: INotificacionSolicitudPatchBody
+): Promise<{
+  ok: boolean;
+  item: INotificacionProrrogaExpedienteItem;
+  expediente_id: number;
+  plazo_notificacion: INotificacionPlazoNotificacionResumen;
+}> {
+  const { data } = await apiClient.patch(
+    `/actuaciones/${actuacionId}/notificacion/solicitudes-inspeccion/${expedienteId}`,
+    body
+  );
+  return data;
+}
+
+/** Anula la solicitud. Conserva el expediente y no la saca del pool ni de la ruta. */
+export async function anularNotificacionSolicitudInspeccion(
+  actuacionId: number,
+  expedienteId: number
+): Promise<{
+  ok: boolean;
+  habilitacion_anticipada_retirada: boolean;
+  plazo_notificacion: INotificacionPlazoNotificacionResumen;
+}> {
+  const { data } = await apiClient.delete(
+    `/actuaciones/${actuacionId}/notificacion/solicitudes-inspeccion/${expedienteId}`
+  );
   return data;
 }
 

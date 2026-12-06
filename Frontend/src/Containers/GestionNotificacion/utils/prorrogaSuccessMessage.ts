@@ -8,6 +8,9 @@ export function prorrogaAltaSuccessMessage(volvioEnPlazo: boolean): string {
 
 export const EXPEDIENTE_ACTUALIZADO_MSG = "Expediente actualizado correctamente.";
 export const EXPEDIENTE_ELIMINADO_MSG = "Expediente eliminado correctamente.";
+export const SOLICITUD_REGISTRADA_MSG =
+  "Solicitud de inspección registrada. El vencimiento no cambió.";
+export const SOLICITUD_ANULADA_MSG = "Solicitud de inspección anulada.";
 
 /** @deprecated Usar prorrogaAltaSuccessMessage */
 export function prorrogaSuccessMessage(volvioEnPlazo: boolean): string {

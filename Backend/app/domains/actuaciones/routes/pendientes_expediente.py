@@ -90,6 +90,17 @@ def pendientes_expediente_list():
             if list_channel == "notificacion"
             else {}
         )
+        from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
+            notificacion_ids_con_solicitud_vigente,
+        )
+
+        solicitudes_vigentes = (
+            notificacion_ids_con_solicitud_vigente(
+                [int(a.notificacion_id) for a in acts if a.notificacion_id is not None]
+            )
+            if list_channel == "notificacion"
+            else set()
+        )
         force_no_elegible = plazo_slice_param in ("en_plazo", "por_vencer")
         ini_ids: list[int] = []
         if list_channel == "notificacion" and not force_no_elegible:
@@ -121,6 +132,8 @@ def pendientes_expediente_list():
             if list_channel == "notificacion":
                 if a.domicilio_id is not None:
                     row["domicilio_id"] = int(a.domicilio_id)
+                if a.notificacion_id is not None:
+                    row["solicitud_inspeccion_vigente"] = int(a.notificacion_id) in solicitudes_vigentes
                 enrich_pendiente_notificacion_row(
                     row,
                     estado_map=estado_map,

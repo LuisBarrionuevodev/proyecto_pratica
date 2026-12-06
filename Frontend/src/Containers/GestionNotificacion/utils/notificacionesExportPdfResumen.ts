@@ -86,13 +86,16 @@ export function countVencidasOHoy(items: IActuacionesPendientesItem[]): number {
 
 export function countPorVencer(items: IActuacionesPendientesItem[]): number {
   return items.filter((r) => {
+    if (r.solicitud_inspeccion_vigente) return false;
     const d = r.dias_restantes;
     return d != null && d >= POR_VENCER_MIN && d <= POR_VENCER_MAX;
   }).length;
 }
 
 export function countEnPlazo(items: IActuacionesPendientesItem[]): number {
-  return items.filter((r) => r.dias_restantes != null && r.dias_restantes >= DIAS_EN_PLAZO_MIN).length;
+  return items.filter(
+    (r) => !r.solicitud_inspeccion_vigente && r.dias_restantes != null && r.dias_restantes >= DIAS_EN_PLAZO_MIN
+  ).length;
 }
 
 export function countReinspeccionesConComprobacionPosterior(items: IActuacionesPendientesItem[]): number {

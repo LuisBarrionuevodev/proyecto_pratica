@@ -37,6 +37,7 @@ export function sliceLabel(slice: PlazoOperativoSlice): string {
 export function matchesPlazoSlice(row: IActuacionesPendientesItem, slice: PlazoOperativoSlice): boolean {
   if (row.source_type !== "NOTIFICACION") return false;
   if (slice === "vencidas_o_hoy") return false;
+  if ((slice === "en_plazo" || slice === "por_vencer") && row.solicitud_inspeccion_vigente) return false;
   const d = row.dias_restantes;
   if (slice === "total") return true;
   if (d === null || d === undefined) return false;

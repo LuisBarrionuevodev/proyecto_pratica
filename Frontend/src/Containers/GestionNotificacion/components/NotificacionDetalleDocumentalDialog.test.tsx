@@ -116,8 +116,28 @@ describe("NotificacionDetalleDocumentalDialog", () => {
     expect(html).toContain("Notificación detalle");
     expect(html).toContain("Número de acta de notificación N.º 000000");
     expect(html).not.toContain("Fecha de actuación");
-    expect(html).toContain("Alta de expediente de prórroga");
-    expect(html).not.toContain(">Prórroga<");
+    expect(html).toContain("Gestionar notificación");
+    expect(html).toContain("Tipo de gestión");
+    expect(html).toContain("Prórroga");
+    expect(html).toContain('value="PRORROGA"');
+    expect(html).not.toContain("Cierre documental");
+  });
+
+  it("deshabilita otra solicitud mientras hay una vigente", () => {
+    const html = render(
+      <NotificacionDetalleDocumentalDialog
+        {...dialogProps}
+        row={baseRow}
+        variant="soloExpediente"
+        solicitudVigenteInicial
+      />
+    );
+    expect(html).toContain(
+      "Ya hay una solicitud de inspección vigente para esta notificación. Anulala para registrar otra. El expediente anterior se conserva."
+    );
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain("Mui-disabled");
+    expect(html).toContain("Guardar expediente");
   });
 
   it("historial relata las cuatro etapas con fecha de origen", () => {
@@ -221,7 +241,8 @@ describe("NotificacionProrrogaExpedientesCard", () => {
         diasRestantes="15 días"
       />
     );
-    expect(html).toContain("Expedientes de prórroga");
+    expect(html).toContain("Expedientes");
+    expect(html).toContain("Prórroga");
     expect(html).toContain("969717");
     expect(html).toContain("Plazo otorgado");
     expect(html).not.toContain("Expediente en actas");

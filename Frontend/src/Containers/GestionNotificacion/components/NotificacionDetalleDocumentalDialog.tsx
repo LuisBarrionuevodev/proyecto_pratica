@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { Alert, Box, CircularProgress, Stack, Typography } from "@mui/material";
 
 import {
+  anularNotificacionSolicitudInspeccion,
   deleteNotificacionProrrogaExpediente,
   fetchNotificacionProrrogaExpedientes,
   patchNotificacionProrrogaExpediente,
+  patchNotificacionSolicitudInspeccion,
   type IActuacionesPendientesItem,
   type INotificacionProrrogaExpedienteItem,
   type INotificacionProrrogaExpedientesResponse,
@@ -24,12 +26,28 @@ import {
   docModalEmptyStateSx,
   documentalGlassAlertSx,
 } from "../../../styles/documentalModalTokens";
-import { AppButton, AppTextField, ConfirmDialog } from "../../../ui";
+import { AppButton, AppSelect, AppTextField, ConfirmDialog } from "../../../ui";
 import type { GuardarProrrogaResult } from "../utils/prorrogaSuccessMessage";
 import {
   EXPEDIENTE_ACTUALIZADO_MSG,
   EXPEDIENTE_ELIMINADO_MSG,
+  SOLICITUD_ANULADA_MSG,
 } from "../utils/prorrogaSuccessMessage";
+
+export type TipoGestionNotificacion = "PRORROGA" | "SOLICITUD_INSPECCION";
+
+export const MSG_SOLICITUD_YA_VIGENTE =
+  "Ya hay una solicitud de inspección vigente para esta notificación. Anulala para registrar otra. El expediente anterior se conserva.";
+
+function esSolicitudItem(it: INotificacionProrrogaExpedienteItem): boolean {
+  return it.tipo_expediente === "SOLICITUD_INSPECCION";
+}
+
+function etiquetaTipoExpediente(tipo: string): string {
+  if (tipo === "SOLICITUD_INSPECCION") return "Solicita inspección";
+  if (tipo === "PRORROGA_NOTIFICACION") return "Prórroga";
+  return tipo;
+}
 import { perfTimed } from "../../../utils/perfLog";
 import {
   notificacionModalSubtitulo,
@@ -106,6 +124,12 @@ function PlazosNotificacionResumenFilas({
         valor={textoValor(detalle.plazo_notificacion?.fecha_notificacion)}
       />
       <DocumentalFila etiqueta="Vencimiento" valor={textoValor(detalle.plazo_notificacion?.fecha_vencimiento)} />
+      {detalle.plazo_notificacion?.prorrogas_suspendidas ? (
+        <Typography variant="caption" sx={{ display: "block", mt: 0.5, opacity: 0.8 }}>
+          Vencimiento registrado, con los días de prórroga. Queda suspendido mientras la solicitud esté vigente
+          y no se vuelve a calcular.
+        </Typography>
+      ) : null}
       <DocumentalFila etiqueta="Días restantes" valor={diasRestantes} />
       <DocumentalFila
         etiqueta="Plazo legal (días hábiles)"
@@ -169,18 +193,27 @@ function NotificacionProrrogaExpedientesCard({
       setErrEx("Completá número y fecha del expediente.");
       return;
     }
+    const item = detalle?.items?.find((it) => it.id === editingId);
+    const esSolicitud = item != null && esSolicitudItem(item);
     const po = Number(exPlazo.trim());
-    if (Number.isNaN(po) || po < 0) {
+    if (!esSolicitud && (Number.isNaN(po) || po < 0)) {
       setErrEx("El plazo otorgado debe ser un entero mayor o igual a 0.");
       return;
     }
     setSavingEx(true);
     try {
-      await patchNotificacionProrrogaExpediente(actuacionId, editingId, {
-        numero_expediente: exNum.trim(),
-        fecha_expediente: exFecha,
-        plazo_otorgado: po,
-      });
+      if (esSolicitud) {
+        await patchNotificacionSolicitudInspeccion(actuacionId, editingId, {
+          numero_expediente: exNum.trim(),
+          fecha_expediente: exFecha,
+        });
+      } else {
+        await patchNotificacionProrrogaExpediente(actuacionId, editingId, {
+          numero_expediente: exNum.trim(),
+          fecha_expediente: exFecha,
+          plazo_otorgado: po,
+        });
+      }
       cancelEdit();
       await onExpedienteMutacionExitosa?.(EXPEDIENTE_ACTUALIZADO_MSG);
     } catch (e: unknown) {
@@ -199,7 +232,7 @@ function NotificacionProrrogaExpedientesCard({
         actuacionId != null
     );
   const bloqueoGlobal = Boolean(
-    detalle?.items?.length &&
+    detalle?.items?.some((it) => !esSolicitudItem(it)) &&
       (ed?.reinspeccion_operativamente_usada ?? ed?.notificacion_usada_como_iniciador)
   );
 
@@ -221,26 +254,28 @@ function NotificacionProrrogaExpedientesCard({
         <>
           <PlazosNotificacionResumenFilas detalle={detalle} diasRestantes={diasRestantes} />
 
-          {bloqueoGlobal ? (
+          {bloqueoGlobal || detalle.plazo_notificacion?.prorrogas_suspendidas ? (
             <Alert severity="warning" sx={{ mt: 1.5, ...documentalGlassAlertSx }}>
               <Typography variant="body2" fontWeight={600} sx={{ mb: 0.5 }}>
                 Edición y eliminación bloqueadas
               </Typography>
               <Typography variant="body2">
                 {ed?.motivos_bloqueo_expediente?.[0] ??
-                  "Este expediente de prórroga ya fue utilizado en una reinspección completada y no puede modificarse desde esta vista."}
+                  (detalle.plazo_notificacion?.prorrogas_suspendidas
+                    ? "Las prórrogas están suspendidas mientras la solicitud de inspección esté vigente. Siguen visibles, pero no se pueden editar ni eliminar."
+                    : "Este expediente de prórroga ya fue utilizado en una reinspección completada y no puede modificarse desde esta vista.")}
               </Typography>
             </Alert>
           ) : null}
 
           {!detalle.items?.length ? (
             <Typography variant="body2" sx={{ ...docModalEmptyStateSx, mt: 1.25 }}>
-              Sin expedientes de prórroga registrados.
+              Sin prórrogas ni solicitudes de inspección.
             </Typography>
           ) : (
             <Stack spacing={1.5} sx={{ mt: 1.5 }}>
               <Typography component="div" variant="subtitle2" sx={{ fontWeight: 600 }}>
-                Expedientes de prórroga
+                Expedientes
               </Typography>
               {detalle.items.map((it, idx) => (
                 <Box
@@ -251,7 +286,7 @@ function NotificacionProrrogaExpedientesCard({
                   }}
                 >
                   <Typography component="div" variant="subtitle2" sx={{ mb: 0.75, fontWeight: 600 }}>
-                    Expediente {idx + 1}
+                    Expediente {idx + 1} · {etiquetaTipoExpediente(it.tipo_expediente)}
                   </Typography>
                   <Box sx={crudFieldGridSx}>
                     {puedeEditarItem(it) && editingId === it.id ? (
@@ -276,17 +311,19 @@ function NotificacionProrrogaExpedientesCard({
                             fullWidth
                           />
                         </CrudFormSlot>
-                        <CrudFormSlot label="Plazo otorgado (días)" mode="edit">
-                          <AppTextField
-                            appearance="glass"
-                            label="Plazo otorgado (días)"
-                            type="number"
-                            value={exPlazo}
-                            onChange={(e) => setExPlazo(e.target.value)}
-                            fullWidth
-                            inputProps={{ min: 0 }}
-                          />
-                        </CrudFormSlot>
+                        {esSolicitudItem(it) ? null : (
+                          <CrudFormSlot label="Plazo otorgado (días)" mode="edit">
+                            <AppTextField
+                              appearance="glass"
+                              label="Plazo otorgado (días)"
+                              type="number"
+                              value={exPlazo}
+                              onChange={(e) => setExPlazo(e.target.value)}
+                              fullWidth
+                              inputProps={{ min: 0 }}
+                            />
+                          </CrudFormSlot>
+                        )}
                       </>
                     ) : (
                       <>
@@ -300,11 +337,15 @@ function NotificacionProrrogaExpedientesCard({
                           }
                         />
                         <CrudFormSlot label="Fecha de expediente" mode="view" value={it.fecha_expediente} />
-                        <CrudFormSlot
-                          label="Plazo otorgado (días)"
-                          mode="view"
-                          value={it.plazo_otorgado != null ? String(it.plazo_otorgado) : "—"}
-                        />
+                        {esSolicitudItem(it) ? (
+                          <CrudFormSlot label="Tipo" mode="view" value="Solicita inspección" />
+                        ) : (
+                          <CrudFormSlot
+                            label="Plazo otorgado (días)"
+                            mode="view"
+                            value={it.plazo_otorgado != null ? String(it.plazo_otorgado) : "—"}
+                          />
+                        )}
                       </>
                     )}
                   </Box>
@@ -334,7 +375,7 @@ function NotificacionProrrogaExpedientesCard({
                           }}
                           disabled={savingEx || delSaving}
                         >
-                          Eliminar
+                          {esSolicitudItem(it) ? "Anular" : "Eliminar"}
                         </AppButton>
                       ) : null}
                     </Box>
@@ -367,7 +408,11 @@ function NotificacionProrrogaExpedientesCard({
         onClose={() => {
           if (!delSaving) setConfirmDeleteId(null);
         }}
-        title="Eliminar expediente de prórroga"
+        title={
+          detalle?.items?.some((it) => it.id === confirmDeleteId && esSolicitudItem(it))
+            ? "Anular solicitud de inspección"
+            : "Eliminar expediente de prórroga"
+        }
         destructive
         loading={delSaving}
         onConfirm={async () => {
@@ -375,10 +420,18 @@ function NotificacionProrrogaExpedientesCard({
           setDelSaving(true);
           setErrEx(null);
           try {
-            await deleteNotificacionProrrogaExpediente(actuacionId, confirmDeleteId);
+            const item = detalle?.items?.find((it) => it.id === confirmDeleteId);
+            const esSolicitud = item != null && esSolicitudItem(item);
+            if (esSolicitud) {
+              await anularNotificacionSolicitudInspeccion(actuacionId, confirmDeleteId);
+            } else {
+              await deleteNotificacionProrrogaExpediente(actuacionId, confirmDeleteId);
+            }
             if (editingId === confirmDeleteId) cancelEdit();
             setConfirmDeleteId(null);
-            await onExpedienteMutacionExitosa?.(EXPEDIENTE_ELIMINADO_MSG);
+            await onExpedienteMutacionExitosa?.(
+              esSolicitud ? SOLICITUD_ANULADA_MSG : EXPEDIENTE_ELIMINADO_MSG
+            );
           } catch (e: unknown) {
             const detail = extractApiDetail(e);
             setErrEx(typeof detail === "string" ? detail : "No se pudo eliminar el expediente.");
@@ -388,8 +441,9 @@ function NotificacionProrrogaExpedientesCard({
         }}
       >
         <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.85)" }}>
-          Se marcará como eliminado este expediente de prórroga. El plazo total y el vencimiento se recalculan con las
-          prórrogas que queden activas.
+          {detalle?.items?.some((it) => it.id === confirmDeleteId && esSolicitudItem(it))
+            ? "Se anula la solicitud y se conserva el expediente. Si la notificación sigue en plazo y esta era la única habilitación anticipada, deja de poder gestionarse antes del vencimiento. Si ya está en pool o en ruta, hay que retirarla por ese flujo."
+            : "Se marcará como eliminado este expediente de prórroga. El plazo total y el vencimiento se recalculan con las prórrogas que queden activas."}
         </Typography>
       </ConfirmDialog>
     </DocumentalBloque>
@@ -441,6 +495,8 @@ export type NotificacionDetalleDocumentalDialogProps = {
   onExpFechaChange: (v: string) => void;
   prorrogaDias: string;
   onProrrogaDiasChange: (v: string) => void;
+  tipoGestion?: TipoGestionNotificacion;
+  onTipoGestionChange?: (v: TipoGestionNotificacion) => void;
   fieldErrors: Record<string, string>;
   modalApiError: string | null;
   saving: boolean;
@@ -448,6 +504,8 @@ export type NotificacionDetalleDocumentalDialogProps = {
   onGuardar: () => GuardarProrrogaResult | Promise<GuardarProrrogaResult>;
   /** Tras PATCH/DELETE exitoso de expediente de prórroga. */
   onExpedienteMutacionExitosa?: (mensaje: string) => void | Promise<void>;
+  /** Permite pintar el bloqueo de una solicitud ya vigente sin esperar el fetch. */
+  solicitudVigenteInicial?: boolean;
 };
 
 /**
@@ -466,11 +524,14 @@ export function NotificacionDetalleDocumentalDialog({
   onExpFechaChange,
   prorrogaDias,
   onProrrogaDiasChange,
+  tipoGestion = "PRORROGA",
+  onTipoGestionChange,
   fieldErrors,
   modalApiError,
   saving,
   onGuardar,
   onExpedienteMutacionExitosa,
+  solicitudVigenteInicial = false,
 }: NotificacionDetalleDocumentalDialogProps) {
   const isSoloExpediente = variant === "soloExpediente";
   useNotifyModalApiError(modalApiError, open);
@@ -484,6 +545,14 @@ export function NotificacionDetalleDocumentalDialog({
   const [prorrogaLoading, setProrrogaLoading] = useState(false);
   const [prorrogaError, setProrrogaError] = useState<string | null>(null);
   const [prorrogaDetalleRefresh] = useState(0);
+  const prorrogasSuspendidas = Boolean(prorrogaDetalle?.plazo_notificacion?.prorrogas_suspendidas);
+  const solicitudVigente = prorrogasSuspendidas || solicitudVigenteInicial;
+
+  useEffect(() => {
+    if (solicitudVigente && tipoGestion === "SOLICITUD_INSPECCION") {
+      onTipoGestionChange?.("PRORROGA");
+    }
+  }, [onTipoGestionChange, solicitudVigente, tipoGestion]);
 
   useEffect(() => {
     if (!open || !row) {
@@ -559,6 +628,7 @@ export function NotificacionDetalleDocumentalDialog({
             mode="edit"
             onSave={() => void ejecutarAlta()}
             loading={saving}
+            saveDisabled={solicitudVigente}
             saveLabel={saving ? "Guardando…" : "Guardar expediente"}
           />
         ) : undefined
@@ -579,7 +649,43 @@ export function NotificacionDetalleDocumentalDialog({
           ) : null}
 
           {row.source_type !== "COMPROBACION" ? (
-            <DocumentalCrudSection title="Alta de expediente de prórroga">
+            <DocumentalCrudSection title="Gestionar notificación">
+              <CrudFormSlot label="Tipo de gestión" mode="edit">
+                <AppSelect
+                  appearance="glass"
+                  label="Tipo de gestión"
+                  value={tipoGestion}
+                  onChange={(e) =>
+                    onTipoGestionChange?.(
+                      e.target.value === "SOLICITUD_INSPECCION" ? "SOLICITUD_INSPECCION" : "PRORROGA"
+                    )
+                  }
+                  fullWidth
+                  disabled={saving || solicitudVigente}
+                  options={[
+                    {
+                      value: "PRORROGA",
+                      label: "Prórroga",
+                      disabled: solicitudVigente,
+                    },
+                    {
+                      value: "SOLICITUD_INSPECCION",
+                      label: "Solicita inspección",
+                      disabled: solicitudVigente,
+                    },
+                  ]}
+                />
+              </CrudFormSlot>
+              {solicitudVigente ? (
+                <Typography variant="caption" sx={{ display: "block", mb: 1, opacity: 0.8 }}>
+                  {MSG_SOLICITUD_YA_VIGENTE}
+                </Typography>
+              ) : null}
+              {prorrogaDetalle?.plazo_notificacion?.prorrogas_suspendidas ? (
+                <Typography variant="caption" sx={{ display: "block", mb: 1, opacity: 0.8 }}>
+                  No se puede cargar otra prórroga mientras la solicitud de inspección esté vigente.
+                </Typography>
+              ) : null}
               <CrudFormSlot label="Número de expediente" mode="edit" required error={Boolean(fieldErrors.expNumero)} helperText={fieldErrors.expNumero}>
                 <AppTextField
                   appearance="glass"
@@ -588,7 +694,7 @@ export function NotificacionDetalleDocumentalDialog({
                   onChange={(e) => onExpNumeroChange(e.target.value)}
                   fullWidth
                   required
-                  disabled={saving}
+                  disabled={saving || solicitudVigente}
                   error={Boolean(fieldErrors.expNumero)}
                   helperText={fieldErrors.expNumero || undefined}
                 />
@@ -603,26 +709,28 @@ export function NotificacionDetalleDocumentalDialog({
                   InputLabelProps={{ shrink: true }}
                   fullWidth
                   required
-                  disabled={saving}
+                  disabled={saving || solicitudVigente}
                   error={Boolean(fieldErrors.expFecha)}
                   helperText={fieldErrors.expFecha || undefined}
                 />
               </CrudFormSlot>
-              <CrudFormSlot label="Plazo otorgado (días)" mode="edit" required error={Boolean(fieldErrors.prorrogaDias)} helperText={fieldErrors.prorrogaDias}>
-                <AppTextField
-                  appearance="glass"
-                  label="Plazo otorgado (días)"
-                  type="number"
-                  value={prorrogaDias}
-                  onChange={(e) => onProrrogaDiasChange(e.target.value)}
-                  fullWidth
-                  required
-                  disabled={saving}
-                  error={Boolean(fieldErrors.prorrogaDias)}
-                  helperText={fieldErrors.prorrogaDias || undefined}
-                  inputProps={{ min: 0 }}
-                />
-              </CrudFormSlot>
+              {tipoGestion === "SOLICITUD_INSPECCION" ? null : (
+                <CrudFormSlot label="Plazo otorgado (días)" mode="edit" required error={Boolean(fieldErrors.prorrogaDias)} helperText={fieldErrors.prorrogaDias}>
+                  <AppTextField
+                    appearance="glass"
+                    label="Plazo otorgado (días)"
+                    type="number"
+                    value={prorrogaDias}
+                    onChange={(e) => onProrrogaDiasChange(e.target.value)}
+                    fullWidth
+                    required
+                    disabled={saving || solicitudVigente}
+                    error={Boolean(fieldErrors.prorrogaDias)}
+                    helperText={fieldErrors.prorrogaDias || undefined}
+                    inputProps={{ min: 0 }}
+                  />
+                </CrudFormSlot>
+              )}
             </DocumentalCrudSection>
           ) : null}
         </Stack>

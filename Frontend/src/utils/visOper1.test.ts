@@ -12,7 +12,7 @@ describe("VIS-OPER.1 labels operativos", () => {
   const prorroga = read("src/Containers/GestionNotificacion/components/ReinspeccionOperativaAccionCell.tsx");
 
   it("exporta labels centralizados", () => {
-    expect(OPER_RUTA_LABELS.DAR_PRORROGA).toBe("Dar prórroga");
+    expect(OPER_RUTA_LABELS.DAR_PRORROGA).toBe("Gestionar notificación");
     expect(OPER_RUTA_LABELS.GESTIONAR_EN_RUTA).toBe("Gestionar en ruta");
     expect(OPER_RUTA_LABELS.SACAR_DE_RUTA).toBe("Sacar de ruta");
     expect(OPER_RUTA_LABELS.MODAL_TITULO).toBe("Gestionar en ruta");
@@ -29,7 +29,7 @@ describe("VIS-OPER.1 labels operativos", () => {
     expect(cell).not.toContain("Sacar de ruta/pool");
   });
 
-  it("ReinspeccionOperativaAccionCell muestra Dar prórroga", () => {
+  it("ReinspeccionOperativaAccionCell muestra Gestionar notificación", () => {
     expect(prorroga).toContain("OPER_RUTA_LABELS.DAR_PRORROGA");
     expect(prorroga).toContain('dsVariant="primary"');
   });

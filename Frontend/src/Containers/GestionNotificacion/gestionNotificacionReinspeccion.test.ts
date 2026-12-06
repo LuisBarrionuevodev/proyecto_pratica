@@ -33,6 +33,15 @@ describe("gestionNotificacionPlazo", () => {
     expect(matchesPlazoSlice(row({ dias_restantes: 3 }), "por_vencer")).toBe(true);
   });
 
+  it("una solicitud vigente no entra en En plazo ni Por vencer", () => {
+    const suspendida = row({ dias_restantes: 20, solicitud_inspeccion_vigente: true });
+    expect(matchesPlazoSlice(suspendida, "en_plazo")).toBe(false);
+    expect(matchesPlazoSlice(row({ dias_restantes: 2, solicitud_inspeccion_vigente: true }), "por_vencer")).toBe(false);
+    const counts = countByPlazoSlice([suspendida, row({ dias_restantes: 10 })], 1);
+    expect(counts.en_plazo).toBe(1);
+    expect(counts.vencidas_o_hoy).toBe(1);
+  });
+
   it("cuenta pendiente reinspección desde parámetro separado", () => {
     const counts = countByPlazoSlice([row({ dias_restantes: 10 }), row({ dias_restantes: 2 })], 5);
     expect(counts.en_plazo).toBe(1);

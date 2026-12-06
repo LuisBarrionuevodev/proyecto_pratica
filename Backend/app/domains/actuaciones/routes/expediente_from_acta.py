@@ -46,6 +46,8 @@ def crear_expediente_desde_acta(actuacion_id: int):
         return jsonify({"detail": str(e)}), 404
     except RuntimeError as e:
         return jsonify({"detail": str(e)}), 409
+    except PermissionError as e:
+        return jsonify({"detail": str(e)}), 403
     except ValueError as e:
         return jsonify({"detail": str(e)}), 400
 

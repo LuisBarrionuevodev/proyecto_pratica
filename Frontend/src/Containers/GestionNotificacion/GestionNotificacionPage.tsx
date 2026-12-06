@@ -119,6 +119,7 @@ import {
 import {
   type GuardarProrrogaResult,
   prorrogaAltaSuccessMessage,
+  SOLICITUD_REGISTRADA_MSG,
   volvioEnPlazoDesdeExpedienteMeta,
 } from "./utils/prorrogaSuccessMessage";
 import { exportNotificacionesDataset } from "./utils/exportNotificacionesDataset";
@@ -538,6 +539,7 @@ const GestionNotificacionPage = () => {
   const [expNumero, setExpNumero] = useState("");
   const [expFecha, setExpFecha] = useState("");
   const [prorrogaDias, setProrrogaDias] = useState("0");
+  const [tipoGestion, setTipoGestion] = useState<"PRORROGA" | "SOLICITUD_INSPECCION">("PRORROGA");
   const [persistKey, setPersistKey] = useState<GestionPersistKey | null>(null);
   const mutationSeqRef = useRef(0);
   const selectedRef = useRef<IActuacionesPendientesItem | null>(null);
@@ -1010,6 +1012,7 @@ const GestionNotificacionPage = () => {
     setExpNumero("");
     setExpFecha("");
     setProrrogaDias("0");
+    setTipoGestion("PRORROGA");
     setFieldErrors({});
     setModalApiError(null);
     setModalOpen(true);
@@ -1052,10 +1055,10 @@ const GestionNotificacionPage = () => {
       return;
     }
 
-    if (rowRein) {
+    if (rowRein || row.solicitud_inspeccion_vigente) {
       setPlazoSlice("vencidas_o_hoy");
       setNotificacionDeepLinkAviso(null);
-      openModal(rowRein, "documental", { reinspeccion: true });
+      openModal(rowRein ?? row, "documental", { reinspeccion: true });
       clearParam();
       return;
     }
@@ -1145,10 +1148,11 @@ const GestionNotificacionPage = () => {
     if (!selected) return { ok: false };
     const actuacionId = selected.id;
     const next: Record<string, string> = {};
+    const esSolicitud = tipoGestion === "SOLICITUD_INSPECCION";
     if (!expNumero.trim()) next.expNumero = "Completá el número de expediente.";
     if (!expFecha) next.expFecha = "Completá la fecha de expediente.";
     const pr = Number(prorrogaDias);
-    if (prorrogaDias.trim() !== "" && (Number.isNaN(pr) || pr < 0)) {
+    if (!esSolicitud && prorrogaDias.trim() !== "" && (Number.isNaN(pr) || pr < 0)) {
       next.prorrogaDias = "Indicá un número de días válido (0 o más).";
     }
     setFieldErrors(next);
@@ -1158,12 +1162,19 @@ const GestionNotificacionPage = () => {
     setPersistKey({ actuacionId, op: GESTION_PERSIST_OPS.notifAltaExpediente });
     setModalApiError(null);
     try {
-      const payload: ICreateExpedienteRequest = {
-        expediente_numero: expNumero.trim(),
-        fecha_expediente: expFecha,
-        source_type: "NOTIFICACION",
-        prorroga_dias: Number(prorrogaDias) || 0,
-      };
+      const payload: ICreateExpedienteRequest = esSolicitud
+        ? {
+            expediente_numero: expNumero.trim(),
+            fecha_expediente: expFecha,
+            source_type: "NOTIFICACION",
+            tipo_gestion: "SOLICITUD_INSPECCION",
+          }
+        : {
+            expediente_numero: expNumero.trim(),
+            fecha_expediente: expFecha,
+            source_type: "NOTIFICACION",
+            prorroga_dias: Number(prorrogaDias) || 0,
+          };
       const resp = await createExpedienteDesdeActuacion(actuacionId, payload);
       if (!isMutationSeqCurrent(mutationSeqRef, seq)) {
         return { ok: false };
@@ -1179,7 +1190,9 @@ const GestionNotificacionPage = () => {
       setPersistKey((prev) => clearPersistKeyIfMatch(prev, actuacionId, GESTION_PERSIST_OPS.notifAltaExpediente));
 
       const volvioEnPlazo = volvioEnPlazoDesdeExpedienteMeta(resp.meta?.next_state_hint);
-      feedback.success(prorrogaAltaSuccessMessage(volvioEnPlazo));
+      feedback.success(
+        esSolicitud ? SOLICITUD_REGISTRADA_MSG : prorrogaAltaSuccessMessage(volvioEnPlazo)
+      );
 
       if (selectedRef.current?.id === actuacionId && isMutationSeqCurrent(mutationSeqRef, seq)) {
         dismissModal();
@@ -1202,7 +1215,7 @@ const GestionNotificacionPage = () => {
         setPersistKey((prev) => clearPersistKeyIfMatch(prev, actuacionId, GESTION_PERSIST_OPS.notifAltaExpediente));
       }
     }
-  }, [selected, expNumero, expFecha, prorrogaDias, feedback, dismissModal, reconcileBandejasSilent]);
+  }, [selected, expNumero, expFecha, prorrogaDias, tipoGestion, feedback, dismissModal, reconcileBandejasSilent]);
 
   /** Anchos reducidos para dar lugar a la columna Acción (MRT sin resize en bandeja). */
   const columnsDataCompact = useMemo<MRT_ColumnDef<IActuacionesPendientesItem>[]>(
@@ -1289,12 +1302,12 @@ const GestionNotificacionPage = () => {
       {
         id: "acciones",
         header: "Acción",
-        size: 168,
+        size: 220,
         grow: false,
         enableResizing: false,
         Cell: ({ row }) => (
           <AppButton dsVariant="primary" dsSize="sm" onClick={() => openModal(row.original, "soloExpediente")}>
-            Prórrogas
+            Gestionar notificación
           </AppButton>
         ),
       },
@@ -2033,6 +2046,8 @@ const GestionNotificacionPage = () => {
           });
         }}
         prorrogaDias={prorrogaDias}
+        tipoGestion={tipoGestion}
+        onTipoGestionChange={setTipoGestion}
         onProrrogaDiasChange={(v) => {
           setProrrogaDias(v);
           setFieldErrors((f) => {

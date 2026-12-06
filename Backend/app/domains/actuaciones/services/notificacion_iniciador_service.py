@@ -12,7 +12,15 @@ from sqlalchemy.orm import aliased
 
 from app.database import db
 from app.domains.rutas_trabajo.services.auth_service import validate_actor_user_id
-from app.models import Actuaciones, Domicilio, IniciadorRuta, Notificacion, OrdenTrabajo, RutaItem
+from app.models import (
+    Actuaciones,
+    Domicilio,
+    Expediente,
+    IniciadorRuta,
+    Notificacion,
+    OrdenTrabajo,
+    RutaItem,
+)
 from app.models.notificacion_motivo import notificacion_motivo
 from app.domains.rutas_trabajo.services.iniciador_domicilio_service import (
     resolve_domicilio_operativo_para_iniciador,
@@ -28,6 +36,10 @@ from app.domains.actuaciones.utils.actuacion_base_workflow_documental import (
 )
 from app.domains.actuaciones.utils.notificacion_motivo_composicion import (
     criterio_sql_motivo_composicion,
+)
+from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
+    TIPO_SOLICITUD_INSPECCION,
+    criterio_solicitud_inspeccion_vigente,
 )
 from app.utils.actas import acta_6
 
@@ -265,26 +277,154 @@ def _eligible_inspecciones_vencidas() -> list[Actuaciones]:
     )
 
 
+def iniciador_reinspeccion_notificacion_bloqueante(
+    notificacion_id: int,
+    *,
+    for_update: bool = False,
+) -> IniciadorRuta | None:
+    """
+    Devuelve el iniciador de reinspección que todavía impide crear otro.
+
+    Parámetros:
+        notificacion_id: notificación dueña de la clave funcional.
+        for_update: si es True, la lectura bloquea y ve la última fila confirmada.
+            Hace falta después de ``lock_notificacion_para_reinspeccion``: un
+            ``SELECT`` normal, en REPEATABLE READ, sigue la foto tomada por
+            cualquier lectura anterior de la transacción.
+
+    Retorno:
+        El iniciador bloqueante de mayor id, o None.
+
+    Errores:
+        Ninguno. No crea ni confirma la transacción.
+    """
+    query = IniciadorRuta.query.filter(
+        IniciadorRuta.notificacion_id == int(notificacion_id),
+        IniciadorRuta.tipo_iniciador == "REINSPECCION_NOTIFICACION",
+        IniciadorRuta.deleted_at.is_(None),
+        IniciadorRuta.estado_iniciador.notin_(inactive_estados()),
+    ).order_by(IniciadorRuta.id.desc())
+    if for_update:
+        query = query.with_for_update().populate_existing()
+    return query.first()
+
+
+def lock_notificacion_para_reinspeccion(notificacion_id: int) -> Notificacion:
+    """
+    Bloquea la fila de la notificación para ordenar las altas del iniciador.
+
+    Solicitud y sincronización tienen que pasar por aquí antes de decidir si
+    insertan. El candado se sostiene hasta el commit de la transacción llamadora.
+
+    Parámetros:
+        notificacion_id: notificación a reservar.
+
+    Retorno:
+        Fila de notificación bloqueada.
+
+    Errores:
+        ValueError: la notificación no existe o está borrada.
+    """
+    noti = (
+        db.session.query(Notificacion)
+        .filter(Notificacion.id == int(notificacion_id))
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if noti is None or noti.deleted_at is not None:
+        raise ValueError("No se encontró la notificación para materializar la reinspección")
+    return noti
+
+
+def materializar_iniciador_reinspeccion_notificacion(
+    *,
+    notificacion_id: int,
+    actuacion_id: int,
+    domicilio_origen_id: int,
+    fecha_origen: date,
+    actor_user_id: int,
+    observaciones: str,
+) -> tuple[IniciadorRuta, str]:
+    """
+    Reutiliza el iniciador bloqueante o crea uno ``PENDIENTE``.
+
+    Orden, igual para solicitud y sincronización: bloquea la notificación y
+    recién ahí lee el iniciador con ``FOR UPDATE``. Esa lectura ve lo que otra
+    transacción confirmó mientras esta esperaba el candado, aunque la
+    transacción ya hubiera leído otras tablas. El domicilio se resuelve solo
+    si va a crear, con el candado todavía tomado.
+
+    No borra duplicados que ya existían. Si hay varios bloqueantes, reutiliza
+    el de mayor id y no agrega otro. No hace commit.
+
+    Parámetros:
+        notificacion_id: notificación de la reinspección.
+        actuacion_id: actuación base que queda referenciada.
+        domicilio_origen_id: domicilio de origen, antes de resolver el operativo.
+        fecha_origen: vencimiento en el sync, o fecha de la solicitud.
+        actor_user_id: usuario de auditoría, ya validado por el llamador.
+        observaciones: texto propio del camino que crea.
+
+    Retorno:
+        Par (iniciador, ``"creado"``, ``"existente"`` o ``"colision"``).
+
+    Errores:
+        ValueError: sin domicilio operativo o sin notificación vigente.
+        IntegrityError: se relanza solo si, tras una colisión, no aparece el iniciador.
+    """
+    if fecha_origen is None:
+        raise ValueError("La reinspección no tiene fecha de origen")
+    lock_notificacion_para_reinspeccion(int(notificacion_id))
+    existente = iniciador_reinspeccion_notificacion_bloqueante(
+        int(notificacion_id),
+        for_update=True,
+    )
+    if existente is not None:
+        return existente, "existente"
+
+    domicilio_id = resolve_domicilio_operativo_para_iniciador(int(domicilio_origen_id))
+    iniciador = IniciadorRuta(
+        tipo_iniciador="REINSPECCION_NOTIFICACION",
+        estado_iniciador="PENDIENTE",
+        fecha_origen=fecha_origen,
+        anio=int(fecha_origen.year),
+        mes=int(fecha_origen.month),
+        domicilio_id=domicilio_id,
+        prioridad=priority_for_tipo("REINSPECCION_NOTIFICACION"),
+        notificacion_id=int(notificacion_id),
+        actuacion_id=int(actuacion_id),
+        created_by_user_id=int(actor_user_id),
+        observaciones=observaciones,
+    )
+    try:
+        with db.session.begin_nested():
+            db.session.add(iniciador)
+            db.session.flush()
+    except IntegrityError:
+        recuperado = iniciador_reinspeccion_notificacion_bloqueante(
+            int(notificacion_id),
+            for_update=True,
+        )
+        if recuperado is None:
+            raise
+        return recuperado, "colision"
+    return iniciador, "creado"
+
+
 def _exists_iniciador_reinspeccion_notificacion_que_bloquea_nueva_materializacion(
     notificacion_id: int,
 ) -> bool:
     """
-    True si ya hay un iniciador `REINSPECCION_NOTIFICACION` no borrado cuyo estado
-    **bloquea** una nueva materialización (ver `estado_bloquea_nueva_materializacion_reinspeccion_notificacion`).
+    True si una lectura normal ya ve un iniciador que bloquea otra materialización.
 
-    Implementación: equivalente a filtrar `estado_iniciador NOT IN` estados inactivos.
+    Es un atajo. No decide el alta: si no ve ninguno, el llamador igual entra a
+    ``materializar_iniciador_reinspeccion_notificacion``, que vuelve a leer con
+    candado. En REPEATABLE READ esta lectura puede no ver un alta concurrente.
     """
-    iniciador = (
-        IniciadorRuta.query.filter(
-            IniciadorRuta.notificacion_id == notificacion_id,
-            IniciadorRuta.tipo_iniciador == "REINSPECCION_NOTIFICACION",
-            IniciadorRuta.deleted_at.is_(None),
-            IniciadorRuta.estado_iniciador.notin_(inactive_estados()),
-        )
-        .order_by(IniciadorRuta.id.desc())
-        .first()
+    return (
+        iniciador_reinspeccion_notificacion_bloqueante(int(notificacion_id)) is not None
     )
-    return iniciador is not None
 
 
 _REVOKE_OBSERVACIONES_SUFFIX = (
@@ -295,10 +435,117 @@ _REVOKE_OBSERVACIONES_SUFFIX = (
 _REVOKE_CERRADO_MOTIVO = "SYNC_REINSPECCION_NOTIF_REVOCADA"
 
 
+def _lock_notificacion_observada(notificacion_id: int) -> Notificacion | None:
+    """
+    Bloquea la notificación y trae la fila confirmada más reciente.
+
+    No falla si está borrada o no existe: en esos casos la revocación puede seguir.
+
+    Parámetros:
+        notificacion_id: notificación del iniciador candidato.
+
+    Retorno:
+        La fila bloqueada, o ``None`` si no está.
+
+    Errores:
+        Ninguno.
+    """
+    return (
+        db.session.query(Notificacion)
+        .filter(Notificacion.id == int(notificacion_id))
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+
+
+def _hay_solicitud_vigente_para_revocacion(notificacion_id: int) -> bool:
+    """
+    Lee con candado si hay una solicitud de inspección activa.
+
+    Tiene que correr después del candado de la notificación. En REPEATABLE READ
+    un ``SELECT`` normal no ve el alta confirmada mientras esta transacción
+    esperaba; ``FOR UPDATE`` sí.
+
+    Parámetros:
+        notificacion_id: notificación ya bloqueada.
+
+    Retorno:
+        True si hay un expediente ``SOLICITUD_INSPECCION`` sin ``deleted_at``.
+
+    Errores:
+        Ninguno.
+    """
+    return (
+        db.session.query(Expediente.id)
+        .filter(
+            Expediente.notificacion_id == int(notificacion_id),
+            Expediente.tipo_expediente == TIPO_SOLICITUD_INSPECCION,
+            Expediente.deleted_at.is_(None),
+        )
+        .populate_existing()
+        .with_for_update()
+        .first()
+        is not None
+    )
+
+
+def _iniciador_revocable_bajo_candado(ini: IniciadorRuta, today: date) -> IniciadorRuta | None:
+    """
+    Revalida un candidato antes de anularlo.
+
+    Orden de candados, el mismo que el alta de la solicitud: notificación,
+    expediente de solicitud e iniciador. Si la solicitud se confirmó después
+    de abrir esta transacción, el iniciador se deja pendiente.
+
+    Parámetros:
+        ini: fila vista por la consulta inicial, posiblemente en una foto vieja.
+        today: fecha de corte de la corrida.
+
+    Retorno:
+        El iniciador fresco si todavía corresponde anularlo. ``None`` si no.
+
+    Errores:
+        Ninguno.
+    """
+    if ini.notificacion_id is None:
+        return None
+    noti = _lock_notificacion_observada(int(ini.notificacion_id))
+    if _hay_solicitud_vigente_para_revocacion(int(ini.notificacion_id)):
+        return None
+    fresco = (
+        db.session.query(IniciadorRuta)
+        .filter(IniciadorRuta.id == int(ini.id))
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if (
+        fresco is None
+        or fresco.deleted_at is not None
+        or fresco.estado_iniciador != "PENDIENTE"
+        or fresco.tipo_iniciador != "REINSPECCION_NOTIFICACION"
+    ):
+        return None
+    sigue_vencida = (
+        noti is not None
+        and noti.deleted_at is None
+        and noti.fecha_vencimiento is not None
+        and noti.fecha_vencimiento <= today
+    )
+    if sigue_vencida:
+        return None
+    return fresco
+
+
 def _revoke_obsolete_reinspeccion_notificacion_iniciadores(today: date) -> int:
     """
     Anula iniciadores `REINSPECCION_NOTIFICACION` en `PENDIENTE` que ya no deben estar en
     cola operativa por notificación vencida.
+
+    La búsqueda inicial puede usar una foto REPEATABLE READ. Antes de anular, cada
+    candidato se revalida con candado: si aparece una solicitud vigente, el iniciador
+    queda pendiente y la notificación sigue en reinspección.
 
     Solo filas con `notificacion_id` no nulo, sin `RutaItem` activo (`deleted_at` nulo),
     `deleted_at` nulo en el iniciador, y cuya notificación: no existe (join), está borrada,
@@ -326,6 +573,7 @@ def _revoke_obsolete_reinspeccion_notificacion_iniciadores(today: date) -> int:
         .filter(IniciadorRuta.deleted_at.is_(None))
         .filter(IniciadorRuta.notificacion_id.isnot(None))
         .filter(~tiene_item_activo)
+        .filter(~criterio_solicitud_inspeccion_vigente(IniciadorRuta.notificacion_id))
         .filter(
             or_(
                 Notificacion.id.is_(None),
@@ -339,16 +587,19 @@ def _revoke_obsolete_reinspeccion_notificacion_iniciadores(today: date) -> int:
     if not candidatos:
         return 0
 
-    now = datetime.utcnow()
+    ahora = datetime.utcnow()
     n = 0
-    for ini in candidatos:
-        ini.estado_iniciador = "ANULADO"
-        ini.cerrado_at = ini.cerrado_at or now
-        ini.cerrado_motivo = ini.cerrado_motivo or _REVOKE_CERRADO_MOTIVO
-        prev = (ini.observaciones or "").strip()
+    for ini in sorted(candidatos, key=lambda row: (int(row.notificacion_id), int(row.id))):
+        fresco = _iniciador_revocable_bajo_candado(ini, today)
+        if fresco is None:
+            continue
+        fresco.estado_iniciador = "ANULADO"
+        fresco.cerrado_at = fresco.cerrado_at or ahora
+        fresco.cerrado_motivo = fresco.cerrado_motivo or _REVOKE_CERRADO_MOTIVO
+        prev = (fresco.observaciones or "").strip()
         suffix = _REVOKE_OBSERVACIONES_SUFFIX
-        ini.observaciones = f"{prev} | {suffix}" if prev else suffix
-        db.session.add(ini)
+        fresco.observaciones = f"{prev} | {suffix}" if prev else suffix
+        db.session.add(fresco)
         n += 1
     return n
 
@@ -385,18 +636,20 @@ def sync_iniciadores_reinspeccion_notificacion(
 
     Al inicio de cada corrida se anulan iniciadores `REINSPECCION_NOTIFICACION` en `PENDIENTE`
     sin ítem de ruta activo cuya notificación ya no está vencida operativa (ver
-    `_revoke_obsolete_reinspeccion_notificacion_iniciadores`), para que un nuevo iniciador
-    pueda crearse si corresponde.
+    `_revoke_obsolete_reinspeccion_notificacion_iniciadores`). Esa anulación vuelve a
+    leer, con candado, si la solicitud de inspección se confirmó después de abrir la
+    transacción. Si está vigente, el iniciador no se toca.
 
     **Ejecución (Fase C):** camino canónico = CLI / `flask sync-notificaciones-vencidas` / pipeline
     `sync_notificaciones_vencidas` (scheduler externo). No depender de GETs de lectura.
 
-    Idempotencia (aplicación + BD Fase B):
+    Idempotencia:
     - Una sola actuación base por `notificacion_id`: la INSPECCION elegible con **mayor `id`**.
-    - Si ya existe iniciador `REINSPECCION_NOTIFICACION` en estado bloqueante para esa notificación,
-      no se duplica (prefiltro).
-    - Índice único funcional `uq_iniciador_ruta_reinsp_notif_vencida_key` (migración): a lo sumo un iniciador
-      bloqueante por notificación; carreras concurrentes → `IntegrityError` manejada como skip idempotente.
+    - El alta pasa por ``materializar_iniciador_reinspeccion_notificacion``: bloquea la
+      notificación y relee el iniciador con ``FOR UPDATE``, también si esta transacción
+      ya había leído otras filas.
+    - El índice único de esa clave no está aplicado. El ``IntegrityError`` queda como
+      resguardo para cuando exista; hoy no es lo que impide el duplicado.
 
     **Caso mixto** (notificación + comprobación en la misma actuación): no se suprime la creación;
     convive con otros ``tipo_iniciador`` que usen otras claves (p. ej. comprobación/oficio).
@@ -436,6 +689,7 @@ def sync_iniciadores_reinspeccion_notificacion(
         if noti.deleted_at is not None:
             continue
         if noti.fecha_vencimiento > today:
+            # El sync no crea iniciadores anticipados. Solo una solicitud explícita lo hace.
             continue
         if not act.domicilio_id:
             continue
@@ -457,37 +711,21 @@ def sync_iniciadores_reinspeccion_notificacion(
                 " | Misma actuación con acta de comprobación; canal notificación en paralelo (PR3)."
             )
 
-        domicilio_operativo_id = resolve_domicilio_operativo_para_iniciador(int(act.domicilio_id))
-
-        iniciador = IniciadorRuta(
-            tipo_iniciador="REINSPECCION_NOTIFICACION",
-            estado_iniciador="PENDIENTE",
+        _iniciador, modo = materializar_iniciador_reinspeccion_notificacion(
+            notificacion_id=int(notificacion_id),
+            actuacion_id=int(act.id),
+            domicilio_origen_id=int(act.domicilio_id),
             fecha_origen=noti.fecha_vencimiento,
-            anio=int(noti.fecha_vencimiento.year),
-            mes=int(noti.fecha_vencimiento.month),
-            domicilio_id=domicilio_operativo_id,
-            prioridad=priority_for_tipo("REINSPECCION_NOTIFICACION"),
-            notificacion_id=notificacion_id,
-            actuacion_id=act.id,
-            created_by_user_id=user_id,
+            actor_user_id=user_id,
             observaciones=obs_base,
         )
-        try:
-            with db.session.begin_nested():
-                db.session.add(iniciador)
-                db.session.flush()
-        except IntegrityError as exc:
-            # Único en BD (índice uq_iniciador_ruta_reinsp_notif_vencida_key): carrera / doble sync / retry.
-            collisions_idempotent += 1
-            logger.debug(
-                "sync_reinspeccion_notificacion_colision_idempotente notificacion_id=%s: %s",
-                notificacion_id,
-                exc,
-            )
-            processed_notificacion_ids.add(notificacion_id)
-            continue
         processed_notificacion_ids.add(notificacion_id)
-        created += 1
+        if modo == "creado":
+            created += 1
+        elif modo == "colision":
+            collisions_idempotent += 1
+        else:
+            skipped_already_blocking += 1
 
     if created > 0 or revoked > 0:
         db.session.commit()
@@ -527,8 +765,10 @@ def list_reinspeccion_notificacion_operativas(
 
     Defensa en profundidad (lectura): misma noción de **vencida operativa** y de actuación base
     que el sync / `_eligible_inspecciones_vencidas` para la notificación: no borrada,
-    `fecha_vencimiento` no nula y ``<=`` fecha de consulta. Así una prórroga que mueve el
-    vencimiento al futuro deja de listarse aunque el sync aún no haya corrido.
+    `fecha_vencimiento` no nula y ``<=`` fecha de consulta, o una solicitud de inspección
+    vigente. La solicitud habilita la gestión antes del vencimiento. Una prórroga, aunque
+    sea de 0 días, no. Una prórroga que mueve el vencimiento al futuro deja de listarse
+    si no hay solicitud vigente, aunque el sync aún no haya corrido.
 
     Incluye actuaciones **mixtas** (con ``comprobacion_id``) si el iniciador materializado apunta a
     esa actuación (alineado con PR1/PR3). Incluye ``VERIFICAR E INFORMAR`` con nueva inspección.
@@ -562,7 +802,12 @@ def list_reinspeccion_notificacion_operativas(
             .filter(IniciadorRuta.deleted_at.is_(None))
             .filter(Notificacion.deleted_at.is_(None))
             .filter(Notificacion.fecha_vencimiento.isnot(None))
-            .filter(Notificacion.fecha_vencimiento <= today)
+            .filter(
+                or_(
+                    Notificacion.fecha_vencimiento <= today,
+                    criterio_solicitud_inspeccion_vigente(Notificacion.id),
+                )
+            )
             .filter(~subq_reinsp)
             .filter(~subq_item_realizado)
             .filter(~subq_reinsp_via_item)

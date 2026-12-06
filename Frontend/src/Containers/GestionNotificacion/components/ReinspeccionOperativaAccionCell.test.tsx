@@ -16,9 +16,9 @@ function render(ui: React.ReactElement) {
 }
 
 describe("ReinspeccionOperativaAccionCell", () => {
-  it("muestra solo botón Dar prórroga sin Ver detalle", () => {
+  it("muestra solo botón Gestionar notificación sin Ver detalle", () => {
     const html = render(<ReinspeccionOperativaAccionCell onProrroga={() => undefined} />);
-    expect(html).toContain(">Dar prórroga<");
+    expect(html).toContain(">Gestionar notificación<");
     expect(html).not.toContain(">Prórroga<");
     expect(html).not.toContain("Ver detalle");
     expect(html).not.toContain("Detalle");

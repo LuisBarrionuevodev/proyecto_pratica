@@ -9,6 +9,9 @@ from app.models import Actuaciones, Notificacion
 from app.domains.actuaciones.presenters.actuacion_presenters import (
     _dias_restantes_desde_vencimiento,
 )
+from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
+    notificacion_ids_con_solicitud_vigente,
+)
 
 # Mismos umbrales que ``gestionNotificacionPlazo.ts``
 DIAS_EN_PLAZO_MIN = 5
@@ -87,13 +90,21 @@ def filter_actuaciones_notificacion_por_plazo_slice(
     Filtra actuaciones de bandeja NOTIFICACION por slice operativo.
 
     Solo aplica con ``plazo_slice`` en ``en_plazo`` / ``por_vencer``.
+
+    Una solicitud de inspección vigente saca la notificación de esos slices:
+    queda solo en pendiente de reinspección, aunque el vencimiento registrado
+    siga en el futuro por una prórroga suspendida.
     """
     normalized = normalize_plazo_slice_param(plazo_slice)
     if not normalized or not acts:
         return acts
+    suspendidas = notificacion_ids_con_solicitud_vigente(
+        [int(act.notificacion_id) for act in acts if act.notificacion_id is not None]
+    )
     venc_map = _build_venc_map_for_acts(acts)
     return [
         act
         for act in acts
-        if actuacion_matches_plazo_slice(act, normalized, venc_map)
+        if int(act.notificacion_id or 0) not in suspendidas
+        and actuacion_matches_plazo_slice(act, normalized, venc_map)
     ]

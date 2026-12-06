@@ -3,6 +3,8 @@ Edición y eliminación controladas del expediente de prórroga ligado a una not
 
 Regla de negocio:
 - Solo el **último** expediente ``PRORROGA_NOTIFICACION`` activo puede editarse o eliminarse.
+- Mientras haya una solicitud de inspección vigente, todas las prórrogas quedan suspendidas:
+  se ven y conservan sus días, pero no se editan, no se eliminan y no se carga otra.
 - Bloqueo por uso operativo real de la reinspección (iniciador CUMPLIDO, ruta REALIZADA, acta REINSPECCION),
   no por la mera existencia de un ``IniciadorRuta`` en PENDIENTE o ANULADO.
 - Al guardar o eliminar se recalcula vencimiento vía motor único de prórrogas.
@@ -21,6 +23,10 @@ from app.domains.actuaciones.services.notificacion_iniciador_service import (
     revoke_reinspeccion_notificacion_iniciadores_obsoletos,
 )
 from app.models import Actuaciones, Expediente, IniciadorRuta, Notificacion, RutaItem
+from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
+    MSG_PRORROGAS_SUSPENDIDAS,
+    hay_solicitud_inspeccion_vigente,
+)
 from app.utils.actas import acta_6
 from app.domains.actuaciones.services.notificacion_timing_service import (
     DEFAULT_PLAZO_DIAS,
@@ -181,6 +187,14 @@ def evaluar_expediente_prorroga_permisos(notificacion_id: int, expediente_id: in
         Ninguno (solo lectura).
     """
     motivos: List[str] = []
+    if hay_solicitud_inspeccion_vigente(int(notificacion_id)):
+        return {
+            "puede_editar": False,
+            "puede_eliminar": False,
+            "es_ultimo_expediente_activo": False,
+            "motivos_bloqueo": [MSG_PRORROGAS_SUSPENDIDAS],
+        }
+
     ultimo = _ultimo_expediente_prorroga_activo(notificacion_id)
     es_ultimo = ultimo is not None and int(ultimo.id) == int(expediente_id)
     if not es_ultimo:
@@ -227,11 +241,24 @@ def evaluar_notificacion_edicion_permisos(act: Actuaciones) -> Dict[str, Any]:
             "puede_eliminar_expediente_prorroga": False,
             "notificacion_usada_como_iniciador": False,
             "reinspeccion_operativamente_usada": False,
+            "prorrogas_suspendidas": False,
             "motivos_bloqueo_expediente": motivos,
             "motivos_bloqueo_eliminar_expediente": list(motivos),
         }
 
     nid = int(act.notificacion_id)
+    if hay_solicitud_inspeccion_vigente(nid):
+        motivos.append(MSG_PRORROGAS_SUSPENDIDAS)
+        return {
+            "puede_editar_expediente_prorroga": False,
+            "puede_eliminar_expediente_prorroga": False,
+            "notificacion_usada_como_iniciador": False,
+            "reinspeccion_operativamente_usada": False,
+            "prorrogas_suspendidas": True,
+            "motivos_bloqueo_expediente": motivos,
+            "motivos_bloqueo_eliminar_expediente": list(motivos),
+        }
+
     usada = notificacion_tiene_reinspeccion_operativamente_usada(nid)
     ultimo = _ultimo_expediente_prorroga_activo(nid)
 
@@ -249,6 +276,7 @@ def evaluar_notificacion_edicion_permisos(act: Actuaciones) -> Dict[str, Any]:
         "puede_eliminar_expediente_prorroga": puede,
         "notificacion_usada_como_iniciador": usada,
         "reinspeccion_operativamente_usada": usada,
+        "prorrogas_suspendidas": False,
         "motivos_bloqueo_expediente": motivos,
         "motivos_bloqueo_eliminar_expediente": list(motivos),
     }

@@ -150,6 +150,16 @@ def complete_expediente_from_actuacion(
 
     numero, fecha_expediente, anio_str = _parse_expediente_payload(data)
 
+    from app.domains.actuaciones.services.notificacion_solicitud_inspeccion_service import (
+        es_solicitud_inspeccion,
+        registrar_solicitud_inspeccion,
+    )
+
+    if es_solicitud_inspeccion(data):
+        if source_type != "NOTIFICACION":
+            raise ValueError("La solicitud de inspección solo aplica a una notificación.")
+        return registrar_solicitud_inspeccion(act, numero, fecha_expediente, anio_str)
+
     ex: Expediente
     if source_type == "COMPROBACION":
         if "prorroga_dias" in data:
@@ -209,6 +219,13 @@ def complete_expediente_from_actuacion(
             )
             db.session.add(ex)
     else:
+        from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
+            MSG_PRORROGAS_SUSPENDIDAS,
+            hay_solicitud_inspeccion_vigente,
+        )
+
+        if act.notificacion_id is not None and hay_solicitud_inspeccion_vigente(int(act.notificacion_id)):
+            raise ValueError(MSG_PRORROGAS_SUSPENDIDAS)
         prorroga_dias = _parse_prorroga_payload(data)
         logger.info(
             "complete_expediente_prorroga actuacion_id=%s payload_fecha_expediente=%s plazo_otorgado=%s",
