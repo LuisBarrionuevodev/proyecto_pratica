@@ -159,7 +159,10 @@ function NotificacionProrrogaExpedientesCard({
   detalle: INotificacionProrrogaExpedientesResponse | null;
   actuacionId?: number;
   /** Tras PATCH/DELETE exitoso: toast, refresh bandejas y cierre del modal (padre). */
-  onExpedienteMutacionExitosa?: (mensaje: string) => void | Promise<void>;
+  onExpedienteMutacionExitosa?: (
+    mensaje: string,
+    alcance?: { solicitud: boolean }
+  ) => void | Promise<void>;
   diasRestantes: string;
 }) {
   const feedback = useAppFeedback();
@@ -215,7 +218,7 @@ function NotificacionProrrogaExpedientesCard({
         });
       }
       cancelEdit();
-      await onExpedienteMutacionExitosa?.(EXPEDIENTE_ACTUALIZADO_MSG);
+      await onExpedienteMutacionExitosa?.(EXPEDIENTE_ACTUALIZADO_MSG, { solicitud: esSolicitud });
     } catch (e: unknown) {
       const detail = extractApiDetail(e);
       setErrEx(typeof detail === "string" ? detail : "No se pudo guardar el expediente.");
@@ -382,9 +385,9 @@ function NotificacionProrrogaExpedientesCard({
                   ) : null}
 
                   {!puedeEditarItem(it) && it.motivo_bloqueo ? (
-                    <Typography variant="caption" sx={{ display: "block", mt: 0.75, opacity: 0.75 }}>
+                    <Alert severity="warning" sx={{ ...documentalGlassAlertSx, mt: 1 }}>
                       {it.motivo_bloqueo}
-                    </Typography>
+                    </Alert>
                   ) : null}
 
                   {puedeEditarItem(it) && editingId === it.id ? (
@@ -430,7 +433,8 @@ function NotificacionProrrogaExpedientesCard({
             if (editingId === confirmDeleteId) cancelEdit();
             setConfirmDeleteId(null);
             await onExpedienteMutacionExitosa?.(
-              esSolicitud ? SOLICITUD_ANULADA_MSG : EXPEDIENTE_ELIMINADO_MSG
+              esSolicitud ? SOLICITUD_ANULADA_MSG : EXPEDIENTE_ELIMINADO_MSG,
+              { solicitud: esSolicitud }
             );
           } catch (e: unknown) {
             const detail = extractApiDetail(e);
@@ -503,7 +507,10 @@ export type NotificacionDetalleDocumentalDialogProps = {
   /** Alta de un **nuevo** expediente (solo cuerpo del modal operativo). */
   onGuardar: () => GuardarProrrogaResult | Promise<GuardarProrrogaResult>;
   /** Tras PATCH/DELETE exitoso de expediente de prórroga. */
-  onExpedienteMutacionExitosa?: (mensaje: string) => void | Promise<void>;
+  onExpedienteMutacionExitosa?: (
+    mensaje: string,
+    alcance?: { solicitud: boolean }
+  ) => void | Promise<void>;
   /** Permite pintar el bloqueo de una solicitud ya vigente sin esperar el fetch. */
   solicitudVigenteInicial?: boolean;
 };

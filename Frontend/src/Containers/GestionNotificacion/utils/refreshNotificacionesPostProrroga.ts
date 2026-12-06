@@ -30,6 +30,17 @@ export const MUTATION_INVALIDATE_ALL_OPERATIVE: OperativaNotificacionSlice[] = [
 ];
 
 /**
+ * Alta, edición o anulación de una solicitud de inspección.
+ *
+ * Recarga En plazo, Por vencer y Pendiente reinspección aunque el modal
+ * se haya abierto desde Historial. La reinspección no debe esperar a
+ * «Sincronizar vencimientos».
+ */
+export function slicesTrasMutacionSolicitud(): OperativaNotificacionSlice[] {
+  return [...MUTATION_INVALIDATE_ALL_OPERATIVE];
+}
+
+/**
  * Determina qué snapshots invalidar tras alta/edición/eliminación de expediente o prórroga.
  * Desde reinspección puede mover ítems hacia bandejas de plazo.
  */

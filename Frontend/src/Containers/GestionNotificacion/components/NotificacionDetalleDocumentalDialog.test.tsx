@@ -247,4 +247,38 @@ describe("NotificacionProrrogaExpedientesCard", () => {
     expect(html).toContain("Plazo otorgado");
     expect(html).not.toContain("Expediente en actas");
   });
+
+  it("muestra la solicitud en ruta y no ofrece editarla ni anularla", () => {
+    const html = render(
+      <NotificacionProrrogaExpedientesCard
+        loading={false}
+        error={null}
+        detalle={{
+          ...detalleMock,
+          items: [
+            {
+              id: 9,
+              numero_expediente: "111111",
+              anio: "2026",
+              fecha_expediente: "2026-06-04",
+              created_at: null,
+              tipo_expediente: "SOLICITUD_INSPECCION",
+              plazo_otorgado: null,
+              puede_editar: false,
+              puede_eliminar: false,
+              motivo_bloqueo:
+                "La solicitud sigue visible, pero no se puede editar ni anular mientras la notificación está en una ruta.",
+            },
+          ],
+        }}
+        actuacionId={1}
+        diasRestantes="15 días"
+      />
+    );
+    expect(html).toContain("111111");
+    expect(html).toContain("Solicita inspección");
+    expect(html).toContain("no se puede editar ni anular");
+    expect(html).not.toContain(">Editar<");
+    expect(html).not.toContain(">Anular<");
+  });
 });

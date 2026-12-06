@@ -14,6 +14,7 @@ import {
   MUTATION_INVALIDATE_REINSPECCION,
   refreshNotificacionesPostProrroga,
   resolveNotificacionMutationInvalidateTabs,
+  slicesTrasMutacionSolicitud,
 } from "./utils/refreshNotificacionesPostProrroga";
 
 const pagePath = resolve(process.cwd(), "src/Containers/GestionNotificacion/GestionNotificacionPage.tsx");
@@ -172,6 +173,10 @@ describe("operativaNotificacionBaseCache", () => {
     );
     expect(resolveNotificacionMutationInvalidateTabs("en_plazo", false)).toEqual(MUTATION_INVALIDATE_PLAZO);
   });
+
+  it("una solicitud recarga Pendiente reinspección además de las bandejas de plazo", () => {
+    expect(slicesTrasMutacionSolicitud()).toEqual(MUTATION_INVALIDATE_ALL_OPERATIVE);
+  });
 });
 
 describe("GestionNotificacionPage CACHE.1", () => {
@@ -185,5 +190,7 @@ describe("GestionNotificacionPage CACHE.1", () => {
     expect(s).not.toContain("itemsBySlice");
     expect(s).not.toContain("reinspeccionDataLoadedRef");
     expect(s).not.toContain("loadPlazoSliceData(plazoSlice, tabChanged");
+    expect(s).toContain("reconcileTrasSolicitud");
+    expect(s).toContain("slicesTrasMutacionSolicitud()");
   });
 });

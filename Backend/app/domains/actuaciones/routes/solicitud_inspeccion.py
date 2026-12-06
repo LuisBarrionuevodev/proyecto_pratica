@@ -24,12 +24,14 @@ def patch_solicitud_inspeccion(actuacion_id: int, expediente_id: int):
     Corrige número y fecha de una solicitud de inspección.
 
     No modifica el vencimiento ni la habilitación anticipada.
+    Si está en pool o en una ruta no completada, responde 409 y no cambia
+    la solicitud, la ruta, la orden de trabajo ni el trabajo.
 
     Errores:
         400: validación o número inválido.
         403: el rol no puede gestionar la solicitud.
         404: actuación o solicitud inexistente.
-        409: número y año ya usados.
+        409: número y año ya usados, o la solicitud está en pool o en ruta.
     """
     data: dict[str, Any] = request.get_json(silent=True) or {}
     try:

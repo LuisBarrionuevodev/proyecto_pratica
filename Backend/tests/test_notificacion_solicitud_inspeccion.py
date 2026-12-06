@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from threading import Thread
 from uuid import uuid4
 
 import pytest
 from flask_jwt_extended import create_access_token
+from sqlalchemy import text
 
 from app.database import db
 from app.domains.actuaciones.services.expediente_completion_service import (
@@ -16,6 +18,7 @@ from app.domains.actuaciones.services.notificacion_iniciador_service import (
     _eligible_inspecciones_vencidas,
     _revoke_obsolete_reinspeccion_notificacion_iniciadores,
     list_reinspeccion_notificacion_operativas,
+    materializacion_notificacion_vencida_on_read_enabled,
 )
 from app.domains.actuaciones.services.notificacion_prorroga_expedientes_service import (
     list_notificacion_prorroga_expedientes_for_actuacion,
@@ -41,6 +44,7 @@ from app.models import (
     User,
 )
 from app.utils.actas import acta_6
+from tests.helpers.service_actor import jwt_request_context
 
 
 def _num() -> str:
@@ -154,6 +158,69 @@ def _ruta(actor_id: int, estado: str) -> RutaTrabajo:
     db.session.add(ruta)
     db.session.flush()
     return ruta
+
+
+def _exigir_destino_local() -> None:
+    """Falla antes de escribir si la sesión no es la base local de prueba."""
+    host = (db.engine.url.host or "").lower()
+    nombre = (db.engine.url.database or "").lower()
+    assert host in {"127.0.0.1", "localhost"}
+    assert nombre == "digitaliza_test"
+    assert db.session.execute(text("SELECT DATABASE()")).scalar() == "digitaliza_test"
+    assert materializacion_notificacion_vencida_on_read_enabled() is False
+
+
+def _foto_solicitud(notificacion_id: int) -> dict[str, int]:
+    """Lee iniciadores y solicitudes en una conexión nueva, fuera de la sesión del alta."""
+    db.session.commit()
+    db.session.remove()
+    iniciadores = text(
+        """
+        SELECT
+          COALESCE(SUM(estado_iniciador = 'PENDIENTE'), 0) AS pendientes,
+          COALESCE(SUM(estado_iniciador = 'ANULADO'), 0) AS anulados,
+          COALESCE(SUM(
+            estado_iniciador NOT IN ('ANULADO', 'CERRADO', 'CERRADO_NO_EXISTE_LOCAL')
+          ), 0) AS operativos
+        FROM iniciador_ruta
+        WHERE notificacion_id = :nid
+          AND tipo_iniciador = 'REINSPECCION_NOTIFICACION'
+          AND deleted_at IS NULL
+        """
+    )
+    solicitudes = text(
+        """
+        SELECT
+          COALESCE(SUM(deleted_at IS NULL), 0) AS vigentes,
+          COALESCE(SUM(deleted_at IS NOT NULL), 0) AS anuladas
+        FROM expediente
+        WHERE notificacion_id = :nid
+          AND tipo_expediente = 'SOLICITUD_INSPECCION'
+        """
+    )
+    with db.engine.connect() as conn:
+        ini = conn.execute(iniciadores, {"nid": int(notificacion_id)}).one()
+        exp = conn.execute(solicitudes, {"nid": int(notificacion_id)}).one()
+    return {
+        "pendientes": int(ini.pendientes),
+        "anulados": int(ini.anulados),
+        "operativos": int(ini.operativos),
+        "vigentes": int(exp.vigentes),
+        "anuladas": int(exp.anuladas),
+    }
+
+
+def _en_api_pendientes(app, actor_user_id: int, act_id: int, calle: str) -> bool:
+    """Consulta la bandeja por HTTP, en un request nuevo, sin sincronizar vencimientos."""
+    db.session.remove()
+    token = create_access_token(identity=str(actor_user_id))
+    resp = app.test_client().get(
+        "/actuaciones/pendientes-notificacion",
+        query_string={"calle_q": calle},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200, resp.get_json()
+    return any(int(row["id"]) == int(act_id) for row in resp.get_json())
 
 
 def test_solicitud_anticipada_bandeja_edicion_anulacion_y_permisos(
@@ -366,5 +433,277 @@ def test_solicitud_anticipada_bandeja_edicion_anulacion_y_permisos(
     finally:
         if user is not None:
             user.role = "usuario"
+            db.session.commit()
+        _limpiar(noti_ids, ruta_ids)
+
+
+def test_realta_solicitud_queda_en_pendiente_reinspeccion_sin_sync(
+    app_ctx, actor_user_id: int
+) -> None:
+    """
+    Anular y registrar otra solicitud deja un iniciador pendiente visible al instante.
+
+    Cubre el mismo número y año, y un número distinto. La lectura es por SQL en
+    otra conexión y por el GET de la bandeja, sin sincronizar vencimientos.
+    """
+    _exigir_destino_local()
+    calle = f"Zzsol2{uuid4().hex[:8]}"
+    futuro = date.today() + timedelta(days=30)
+    noti_ids: list[int] = []
+    try:
+        act, noti = _notificacion(calle, vence=futuro)
+        act_id = int(act.id)
+        noti_id = int(noti.id)
+        noti_ids.append(noti_id)
+        primera = registrar_solicitud_inspeccion(act, _num(), date.today(), "2026")
+        numero = primera["expediente"].numero_expediente
+        anio = primera["expediente"].anio
+        primera_id = int(primera["expediente"].id)
+
+        foto = _foto_solicitud(noti_id)
+        assert foto == {
+            "pendientes": 1,
+            "anulados": 0,
+            "operativos": 1,
+            "vigentes": 1,
+            "anuladas": 0,
+        }
+        assert _en_bandeja(act_id, calle)
+        assert _en_api_pendientes(app_ctx, actor_user_id, act_id, calle)
+
+        act = db.session.get(Actuaciones, act_id)
+        anular_solicitud_inspeccion(act_id, primera_id)
+        foto = _foto_solicitud(noti_id)
+        assert foto["pendientes"] == 0
+        assert foto["operativos"] == 0
+        assert foto["anulados"] == 1
+        assert foto["vigentes"] == 0
+        assert foto["anuladas"] == 1
+        assert not _en_bandeja(act_id, calle)
+        assert not _en_api_pendientes(app_ctx, actor_user_id, act_id, calle)
+
+        act = db.session.get(Actuaciones, act_id)
+        misma = registrar_solicitud_inspeccion(act, numero, date.today(), anio)
+        assert int(misma["expediente"].id) != primera_id
+        assert misma["expediente"].deleted_at is None
+        assert misma["expediente"].numero_expediente == numero
+        misma_id = int(misma["expediente"].id)
+        foto = _foto_solicitud(noti_id)
+        assert foto["pendientes"] == 1
+        assert foto["operativos"] == 1
+        assert foto["anulados"] == 1
+        assert foto["vigentes"] == 1
+        assert foto["anuladas"] == 1
+        assert _en_bandeja(act_id, calle)
+        assert _en_api_pendientes(app_ctx, actor_user_id, act_id, calle)
+        with db.engine.connect() as conn:
+            previa = conn.execute(
+                text("SELECT deleted_at IS NOT NULL FROM expediente WHERE id = :id"),
+                {"id": primera_id},
+            ).scalar()
+        assert int(previa) == 1
+
+        act = db.session.get(Actuaciones, act_id)
+        anular_solicitud_inspeccion(act_id, misma_id)
+        distinta = registrar_solicitud_inspeccion(act, _num(), date.today(), "2026")
+        assert distinta["expediente"].numero_expediente != numero
+        foto = _foto_solicitud(noti_id)
+        assert foto["pendientes"] == 1
+        assert foto["operativos"] == 1
+        assert foto["vigentes"] == 1
+        assert foto["anuladas"] == 2
+        assert _en_bandeja(act_id, calle)
+        assert _en_api_pendientes(app_ctx, actor_user_id, act_id, calle)
+    finally:
+        _limpiar(noti_ids, [])
+
+
+def test_solicitud_comprometida_no_se_edita_ni_se_anula(
+    app_ctx, actor_user_id: int
+) -> None:
+    """
+    Pool y ruta abierta bloquean edición y anulación sin tocar la planificación.
+
+    Un trabajo ya completado no está comprometido: se puede corregir la solicitud
+    y el ítem, la ruta y el iniciador cumplido quedan igual.
+    """
+    _exigir_destino_local()
+    calle = f"Zzsol3{uuid4().hex[:8]}"
+    futuro = date.today() + timedelta(days=25)
+    noti_ids: list[int] = []
+    ruta_ids: list[int] = []
+    user = db.session.get(User, actor_user_id)
+    assert user is not None
+    rol_original = user.role
+
+    def rechaza(act_id: int, expediente_id: int) -> None:
+        with pytest.raises(RuntimeError, match="no se puede editar ni anular"):
+            actualizar_solicitud_inspeccion(
+                act_id,
+                expediente_id,
+                numero_expediente="777777",
+                fecha_expediente=date.today(),
+            )
+        db.session.rollback()
+        with pytest.raises(RuntimeError, match="no se puede editar ni anular"):
+            anular_solicitud_inspeccion(act_id, expediente_id)
+        db.session.rollback()
+
+    try:
+        act, noti = _notificacion(calle, vence=futuro)
+        noti_ids.append(int(noti.id))
+        alta = registrar_solicitud_inspeccion(act, _num(), date.today(), "2026")
+        expediente_id = int(alta["expediente"].id)
+        numero = alta["expediente"].numero_expediente
+        iniciador = _bloqueantes(noti.id)[0]
+
+        pool = RutaPoolDia(
+            fecha=date.today(),
+            usuario_id=actor_user_id,
+            origen_tipo="INICIADOR",
+            iniciador_ruta_id=iniciador.id,
+            domicilio_id=act.domicilio_id,
+            estado="EN_POOL",
+        )
+        db.session.add(pool)
+        db.session.commit()
+        rechaza(act.id, expediente_id)
+        db.session.refresh(pool)
+        db.session.refresh(iniciador)
+        assert pool.estado == "EN_POOL"
+        assert pool.deleted_at is None
+        assert iniciador.estado_iniciador == "PENDIENTE"
+        db.session.delete(pool)
+        db.session.commit()
+
+        ruta = _ruta(actor_user_id, "BORRADOR")
+        ruta_ids.append(int(ruta.id))
+        item = RutaItem(
+            ruta_trabajo_id=ruta.id,
+            iniciador_ruta_id=iniciador.id,
+            estado_ruta_item="ASIGNADO",
+            created_by_user_id=actor_user_id,
+        )
+        iniciador.estado_iniciador = "PLANIFICADO"
+        db.session.add(item)
+        db.session.commit()
+        rechaza(act.id, expediente_id)
+
+        ruta.estado_ruta = "PUBLICADA"
+        item.estado_ruta_item = "EN_PROCESO"
+        iniciador.estado_iniciador = "EN_EJECUCION"
+        db.session.commit()
+        rechaza(act.id, expediente_id)
+        listado = list_notificacion_prorroga_expedientes_for_actuacion(act.id)
+        solicitud = next(
+            row for row in listado["items"] if row["tipo_expediente"] == "SOLICITUD_INSPECCION"
+        )
+        assert solicitud["puede_editar"] is False
+        assert solicitud["puede_eliminar"] is False
+        assert "no se puede editar ni anular" in solicitud["motivo_bloqueo"]
+        token = create_access_token(identity=str(actor_user_id))
+        resp = app_ctx.test_client().patch(
+            f"/actuaciones/{act.id}/notificacion/solicitudes-inspeccion/{expediente_id}",
+            json={
+                "numero_expediente": "888888",
+                "fecha_expediente": date.today().isoformat(),
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 409
+        assert "no se puede editar ni anular" in resp.get_json()["detail"]
+        db.session.rollback()
+
+        errores: list[str] = []
+        otros: list[str] = []
+
+        act_id = int(act.id)
+
+        def _editar_en_paralelo() -> None:
+            try:
+                with jwt_request_context(app_ctx, actor_user_id):
+                    try:
+                        actualizar_solicitud_inspeccion(
+                            act_id,
+                            expediente_id,
+                            numero_expediente="999999",
+                            fecha_expediente=date.today(),
+                        )
+                        otros.append("edito")
+                    except RuntimeError as exc:
+                        errores.append(str(exc))
+                    except Exception as exc:
+                        otros.append(f"{type(exc).__name__}: {exc}")
+                    finally:
+                        db.session.rollback()
+                        db.session.remove()
+            except Exception as exc:
+                otros.append(f"{type(exc).__name__}: {exc}")
+
+        primero = Thread(target=_editar_en_paralelo)
+        segundo = Thread(target=_editar_en_paralelo)
+        primero.start()
+        segundo.start()
+        primero.join()
+        segundo.join()
+        assert otros == []
+        assert len(errores) == 2
+        assert all("no se puede editar ni anular" in mensaje for mensaje in errores)
+
+        ruta.estado_ruta = "EN_CURSO"
+        db.session.commit()
+        rechaza(act.id, expediente_id)
+        db.session.refresh(item)
+        db.session.refresh(iniciador)
+        db.session.refresh(ruta)
+        assert ruta.estado_ruta == "EN_CURSO"
+        assert item.estado_ruta_item == "EN_PROCESO"
+        assert item.deleted_at is None
+        assert iniciador.estado_iniciador == "EN_EJECUCION"
+        db.session.refresh(alta["expediente"])
+        assert alta["expediente"].numero_expediente == numero
+
+        user.role = "relevador"
+        db.session.commit()
+        with pytest.raises(PermissionError):
+            actualizar_solicitud_inspeccion(
+                act.id,
+                expediente_id,
+                numero_expediente="666666",
+                fecha_expediente=date.today(),
+            )
+        db.session.rollback()
+        user.role = rol_original
+        db.session.commit()
+
+        ruta.estado_ruta = "CERRADA"
+        item.estado_ruta_item = "FINALIZADO"
+        item.estado_ejecucion = "REALIZADO"
+        iniciador.estado_iniciador = "CUMPLIDO"
+        db.session.commit()
+        editado = actualizar_solicitud_inspeccion(
+            act.id,
+            expediente_id,
+            numero_expediente="123456",
+            fecha_expediente=date.today(),
+        )
+        assert editado["expediente"].numero_expediente == acta_6("123456")
+        db.session.refresh(item)
+        db.session.refresh(iniciador)
+        db.session.refresh(ruta)
+        assert item.estado_ruta_item == "FINALIZADO"
+        assert item.estado_ejecucion == "REALIZADO"
+        assert iniciador.estado_iniciador == "CUMPLIDO"
+        assert ruta.estado_ruta == "CERRADA"
+        anular_solicitud_inspeccion(act.id, expediente_id)
+        db.session.refresh(item)
+        db.session.refresh(iniciador)
+        assert item.estado_ruta_item == "FINALIZADO"
+        assert iniciador.estado_iniciador == "CUMPLIDO"
+    finally:
+        db.session.rollback()
+        user = db.session.get(User, actor_user_id)
+        if user is not None:
+            user.role = rol_original
             db.session.commit()
         _limpiar(noti_ids, ruta_ids)

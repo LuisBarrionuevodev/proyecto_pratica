@@ -146,6 +146,7 @@ import {
   MUTATION_INVALIDATE_REINSPECCION,
   refreshNotificacionesPostProrroga,
   resolveNotificacionMutationInvalidateTabs,
+  slicesTrasMutacionSolicitud,
 } from "./utils/refreshNotificacionesPostProrroga";
 import {
   clearPersistKeyIfMatch,
@@ -1126,8 +1127,36 @@ const GestionNotificacionPage = () => {
     recargarHistorialSiAplica,
   ]);
 
+  const reconcileTrasSolicitud = useCallback(() => {
+    runGestionReconcile(
+      async () => {
+        await refreshNotificacionesPostProrroga(
+          {
+            activeSlice: plazoSliceRef.current,
+            invalidateOperativaBaseTabs,
+            loadPlazoSlice: (slice, filters, opts) => loadPlazoSliceData(slice, filters, opts),
+            loadReinspeccion: (filters, opts) => loadPendientesReinspeccionNotificacion(filters, opts),
+          },
+          slicesTrasMutacionSolicitud()
+        );
+        if (plazoSliceRef.current === "total" && historialFiltroAplicadoRef.current) {
+          await recargarHistorialSiAplica();
+        }
+      },
+      () => {
+        feedback.error(GESTION_RECONCILE_REFRESH_MSG);
+      }
+    );
+  }, [
+    feedback,
+    invalidateOperativaBaseTabs,
+    loadPlazoSliceData,
+    loadPendientesReinspeccionNotificacion,
+    recargarHistorialSiAplica,
+  ]);
+
   const handleExpedienteMutacionExitosa = useCallback(
-    (mensaje: string) => {
+    (mensaje: string, alcance?: { solicitud: boolean }) => {
       const actuacionId = selectedRef.current?.id ?? null;
       const seq = mutationSeqRef.current;
       perfLog("notificaciones.modal.mutacion.refetch", { mensaje, slice: plazoSlice });
@@ -1139,9 +1168,13 @@ const GestionNotificacionPage = () => {
       ) {
         dismissModal();
       }
-      reconcileBandejasSilent();
+      if (alcance?.solicitud) {
+        reconcileTrasSolicitud();
+      } else {
+        reconcileBandejasSilent();
+      }
     },
-    [feedback, plazoSlice, dismissModal, reconcileBandejasSilent]
+    [feedback, plazoSlice, dismissModal, reconcileBandejasSilent, reconcileTrasSolicitud]
   );
 
   const handleSave = useCallback(async (): Promise<GuardarProrrogaResult> => {
@@ -1198,7 +1231,11 @@ const GestionNotificacionPage = () => {
         dismissModal();
       }
 
-      reconcileBandejasSilent();
+      if (esSolicitud) {
+        reconcileTrasSolicitud();
+      } else {
+        reconcileBandejasSilent();
+      }
       return { ok: true, volvioEnPlazo };
     } catch (err: unknown) {
       if (!isMutationSeqCurrent(mutationSeqRef, seq)) {
@@ -1215,7 +1252,7 @@ const GestionNotificacionPage = () => {
         setPersistKey((prev) => clearPersistKeyIfMatch(prev, actuacionId, GESTION_PERSIST_OPS.notifAltaExpediente));
       }
     }
-  }, [selected, expNumero, expFecha, prorrogaDias, tipoGestion, feedback, dismissModal, reconcileBandejasSilent]);
+  }, [selected, expNumero, expFecha, prorrogaDias, tipoGestion, feedback, dismissModal, reconcileBandejasSilent, reconcileTrasSolicitud]);
 
   /** Anchos reducidos para dar lugar a la columna Acción (MRT sin resize en bandeja). */
   const columnsDataCompact = useMemo<MRT_ColumnDef<IActuacionesPendientesItem>[]>(

@@ -35,12 +35,14 @@ _ESTADOS_ITEM_ABIERTOS = (
     "NO_REALIZADO",
 )
 _MSG_POOL = (
-    "La notificación está en el pool. "
-    "Sacala por el flujo actual antes de anular la solicitud."
+    "La solicitud sigue visible, pero no se puede editar ni anular mientras la "
+    "notificación está en el pool. Sacala por el flujo del pool. Desde aquí no "
+    "se modifica la ruta, la orden de trabajo ni el trabajo."
 )
 _MSG_RUTA = (
-    "La notificación ya está en una ruta. "
-    "Retirala por el flujo de planificación antes de anular la solicitud."
+    "La solicitud sigue visible, pero no se puede editar ni anular mientras la "
+    "notificación está en una ruta. Retirala por el flujo de planificación. "
+    "Desde aquí no se modifica la ruta, la orden de trabajo ni el trabajo."
 )
 _OBS_INICIADOR = (
     "Solicitud de inspección anticipada. No modifica la fecha ni el plazo de la notificación."
@@ -146,13 +148,17 @@ def asegurar_iniciador_solicitud(
 
 def motivo_bloqueo_anulacion(iniciador: IniciadorRuta | None) -> str | None:
     """
-    Motivo para rechazar la anulación si la visita ya está planificada.
+    Motivo para rechazar edición y anulación si la visita ya está comprometida.
+
+    Bloquea pool EN_POOL, iniciador PLANIFICADO o EN_EJECUCION, ítem de ruta
+    abierto y pool ASIGNADO_A_RUTA. Un trabajo ya completado no entra en ese
+    bloqueo. No modifica pool, ruta, orden de trabajo ni el ítem.
 
     Parámetros:
         iniciador: iniciador bloqueante, o None si no hay.
 
     Retorno:
-        Mensaje de conflicto, o None si se puede anular sin tocar pool ni ruta.
+        Mensaje de conflicto, o None si se puede editar o anular.
     """
     if iniciador is None:
         return None
@@ -345,6 +351,9 @@ def actualizar_solicitud_inspeccion(
     """
     Corrige número y fecha. No recalcula el vencimiento ni anula el iniciador.
 
+    Si la notificación está en pool o en una ruta todavía no completada,
+    rechaza el cambio y no modifica la solicitud, la ruta ni el trabajo.
+
     Parámetros:
         actuacion_id: actuación de contexto.
         expediente_id: solicitud vigente.
@@ -358,7 +367,7 @@ def actualizar_solicitud_inspeccion(
         PermissionError: rol no habilitado.
         LookupError: actuación o solicitud inexistente.
         ValueError: número inválido.
-        RuntimeError: número y año ya usados.
+        RuntimeError: número y año ya usados, o la solicitud está en pool o ruta.
     """
     exigir_rol_gestion_solicitud()
     act = db.session.get(Actuaciones, int(actuacion_id))
@@ -366,6 +375,9 @@ def actualizar_solicitud_inspeccion(
         raise LookupError("Actuación no encontrada")
     noti = _lock_notificacion(int(act.notificacion_id))
     ex = _solicitud_vigente(int(noti.id), int(expediente_id))
+    bloqueo = motivo_bloqueo_anulacion(_iniciador_bloqueante(int(noti.id)))
+    if bloqueo:
+        raise RuntimeError(bloqueo)
     vencimiento_antes = noti.fecha_vencimiento
     num = acta_6(numero_expediente)
     if not num:
@@ -555,7 +567,7 @@ def serializar_solicitud(ex: Expediente, *, notificacion_id: int) -> dict[str, A
         "created_at": ex.created_at.isoformat() if ex.created_at else None,
         "tipo_expediente": ex.tipo_expediente,
         "plazo_otorgado": None,
-        "puede_editar": puede,
+        "puede_editar": puede and bloqueo_anular is None,
         "puede_eliminar": puede and bloqueo_anular is None,
         "es_ultimo_expediente_activo": False,
         "motivo_bloqueo": motivo,
