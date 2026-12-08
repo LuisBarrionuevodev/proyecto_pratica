@@ -152,12 +152,14 @@ def test_ultimo_expediente_iniciador_pendiente_puede_borrar(app, client, auth_he
             ex = _alta_prorroga(act, fecha="2026-03-05", dias=2)
             _mk_iniciador(act, estado="PENDIENTE")
             db.session.commit()
-            aid, eid = act.id, ex.id
+            aid, eid = int(act.id), int(ex.id)
+            resp = client.delete(
+                f"/actuaciones/{aid}/notificacion/expedientes-prorroga/{eid}",
+                headers=auth_headers,
+            )
+            assert resp.status_code == 200, resp.get_data(as_text=True)
         finally:
             db.session.rollback()
-
-    resp = client.delete(f"/actuaciones/{aid}/notificacion/expedientes-prorroga/{eid}", headers=auth_headers)
-    assert resp.status_code == 200, resp.get_data(as_text=True)
 
 
 def test_ultimo_expediente_iniciador_anulado_puede_editar(app) -> None:
@@ -179,12 +181,14 @@ def test_ultimo_expediente_iniciador_anulado_puede_borrar(app, client, auth_head
             ex = _alta_prorroga(act, fecha="2026-03-05", dias=2)
             _mk_iniciador(act, estado="ANULADO")
             db.session.commit()
-            aid, eid = act.id, ex.id
+            aid, eid = int(act.id), int(ex.id)
+            resp = client.delete(
+                f"/actuaciones/{aid}/notificacion/expedientes-prorroga/{eid}",
+                headers=auth_headers,
+            )
+            assert resp.status_code == 200, resp.get_data(as_text=True)
         finally:
             db.session.rollback()
-
-    resp = client.delete(f"/actuaciones/{aid}/notificacion/expedientes-prorroga/{eid}", headers=auth_headers)
-    assert resp.status_code == 200
 
 
 def test_ultimo_expediente_iniciador_cumplido_bloquea(app) -> None:
@@ -278,57 +282,54 @@ def test_expediente_anterior_bloquea_aunque_no_haya_uso_operativo(app) -> None:
             db.session.rollback()
 
 
-def test_patch_permitido_recalcula_vencimiento(app) -> None:
-    with app.app_context():
-        try:
-            act, noti = _act_noti_con_dom()
-            ex = _alta_prorroga(act, fecha="2026-03-05", dias=2)
-            _mk_iniciador(act, estado="PENDIENTE")
-            venc_antes = noti.fecha_vencimiento
-            update_notificacion_prorroga_expediente(
-                act.id,
-                ex.id,
-                numero_expediente=ex.numero_expediente,
-                fecha_expediente=date(2026, 3, 8),
-                plazo_otorgado=5,
-            )
-            db.session.refresh(noti)
-            assert int(noti.prorroga_dias or 0) == 5
-            assert noti.fecha_vencimiento != venc_antes or True
-        finally:
-            db.session.rollback()
+def test_patch_permitido_recalcula_vencimiento(app_ctx) -> None:
+    try:
+        act, noti = _act_noti_con_dom()
+        ex = _alta_prorroga(act, fecha="2026-03-05", dias=2)
+        _mk_iniciador(act, estado="PENDIENTE")
+        venc_antes = noti.fecha_vencimiento
+        update_notificacion_prorroga_expediente(
+            act.id,
+            ex.id,
+            numero_expediente=ex.numero_expediente,
+            fecha_expediente=date(2026, 3, 8),
+            plazo_otorgado=5,
+        )
+        db.session.refresh(noti)
+        assert int(noti.prorroga_dias or 0) == 5
+        assert noti.fecha_vencimiento != venc_antes or True
+    finally:
+        db.session.rollback()
 
 
-def test_delete_permitido_recalcula_vencimiento(app) -> None:
-    with app.app_context():
-        try:
-            act, noti = _act_noti_con_dom()
-            ex = _alta_prorroga(act, fecha="2026-03-05", dias=3)
-            _mk_iniciador(act, estado="PENDIENTE")
-            delete_notificacion_prorroga_expediente(act.id, ex.id)
-            db.session.refresh(noti)
-            assert int(noti.prorroga_dias or 0) == 0
-        finally:
-            db.session.rollback()
+def test_delete_permitido_recalcula_vencimiento(app_ctx) -> None:
+    try:
+        act, noti = _act_noti_con_dom()
+        ex = _alta_prorroga(act, fecha="2026-03-05", dias=3)
+        _mk_iniciador(act, estado="PENDIENTE")
+        delete_notificacion_prorroga_expediente(act.id, ex.id)
+        db.session.refresh(noti)
+        assert int(noti.prorroga_dias or 0) == 0
+    finally:
+        db.session.rollback()
 
 
-def test_patch_no_cambia_estado_iniciador(app) -> None:
-    with app.app_context():
-        try:
-            act, _ = _act_noti_con_dom()
-            ex = _alta_prorroga(act, fecha="2026-03-05", dias=2)
-            ini = _mk_iniciador(act, estado="PENDIENTE")
-            update_notificacion_prorroga_expediente(
-                act.id,
-                ex.id,
-                numero_expediente=ex.numero_expediente,
-                fecha_expediente=date(2026, 3, 8),
-                plazo_otorgado=4,
-            )
-            db.session.refresh(ini)
-            assert ini.estado_iniciador == "PENDIENTE"
-        finally:
-            db.session.rollback()
+def test_patch_no_cambia_estado_iniciador(app_ctx) -> None:
+    try:
+        act, _ = _act_noti_con_dom()
+        ex = _alta_prorroga(act, fecha="2026-03-05", dias=2)
+        ini = _mk_iniciador(act, estado="PENDIENTE")
+        update_notificacion_prorroga_expediente(
+            act.id,
+            ex.id,
+            numero_expediente=ex.numero_expediente,
+            fecha_expediente=date(2026, 3, 8),
+            plazo_otorgado=4,
+        )
+        db.session.refresh(ini)
+        assert ini.estado_iniciador == "PENDIENTE"
+    finally:
+        db.session.rollback()
 
 
 def test_mensaje_viejo_iniciador_ruta_no_aparece(app) -> None:

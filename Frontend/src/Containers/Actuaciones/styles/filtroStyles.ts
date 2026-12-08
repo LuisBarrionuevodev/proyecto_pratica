@@ -85,6 +85,17 @@ export const filtroSectionTitleStyles: SxProps<Theme> = {
   mb: 0.75,
 };
 
+/** Etiqueta del switch de combinar período: contraste en claro y en oscuro. */
+export const filtroCombinarPeriodoLabelSx: SxProps<Theme> = {
+  mb: 1.5,
+  ml: 0,
+  "& .MuiFormControlLabel-label": {
+    color: "text.secondary",
+    fontFamily: FONT_FAMILY_UI,
+    fontSize: "0.85rem",
+  },
+};
+
 export const filtroHintStyles: SxProps<Theme> = {
   color: GLASS_COLORS.textSecondary,
   fontSize: "0.85rem",

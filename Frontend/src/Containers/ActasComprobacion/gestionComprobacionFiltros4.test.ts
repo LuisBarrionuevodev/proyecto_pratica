@@ -52,6 +52,12 @@ describe("FILTROS-4 Comprobaciones Recorrido paginación UI", () => {
     expect(s).toContain("recorridoComprobacionHasSpecificSearch");
     expect(s).toContain("Combinar también con período y filtros");
     expect(s).toContain("setRecCombinarConPeriodo");
+    expect(s).toContain("filtroCombinarPeriodoLabelSx");
+    const labelBlock = s.slice(
+      s.indexOf("Combinar también con período y filtros") - 400,
+      s.indexOf("Combinar también con período y filtros")
+    );
+    expect(labelBlock).not.toContain("rgba(255,255,255,0.85)");
   });
 
   it("estado y período se limpian con setters independientes", () => {

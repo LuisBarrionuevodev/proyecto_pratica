@@ -5,11 +5,14 @@ import {
   anularNotificacionSolicitudInspeccion,
   deleteNotificacionProrrogaExpediente,
   fetchNotificacionProrrogaExpedientes,
+  MOTIVOS_CIERRE_ADMINISTRATIVO,
   patchNotificacionProrrogaExpediente,
   patchNotificacionSolicitudInspeccion,
+  registrarCierreAdministrativo,
   type IActuacionesPendientesItem,
   type INotificacionProrrogaExpedienteItem,
   type INotificacionProrrogaExpedientesResponse,
+  type MotivoCierreAdministrativo,
 } from "../../../api/actuacionesPendientesApi";
 import {
   CrudDialogActions,
@@ -27,6 +30,7 @@ import {
   documentalGlassAlertSx,
 } from "../../../styles/documentalModalTokens";
 import { AppButton, AppSelect, AppTextField, ConfirmDialog } from "../../../ui";
+import { estaBloqueadoParaGestionDocumental } from "../../../utils/operRutaPoolAcciones";
 import type { GuardarProrrogaResult } from "../utils/prorrogaSuccessMessage";
 import {
   EXPEDIENTE_ACTUALIZADO_MSG,
@@ -34,10 +38,23 @@ import {
   SOLICITUD_ANULADA_MSG,
 } from "../utils/prorrogaSuccessMessage";
 
-export type TipoGestionNotificacion = "PRORROGA" | "SOLICITUD_INSPECCION";
+export type TipoGestionNotificacion = "PRORROGA" | "SOLICITUD_INSPECCION" | "CIERRE_ADMINISTRATIVO";
 
 export const MSG_SOLICITUD_YA_VIGENTE =
   "Ya hay una solicitud de inspección vigente para esta notificación. Anulala para registrar otra. El expediente anterior se conserva.";
+
+export const MSG_CIERRE_BLOQUEA_GESTION =
+  "Para modificar esta gestión, primero anulá el cierre del trámite";
+
+export function hayCierreAdministrativoVigenteEnDetalle(
+  detalle: INotificacionProrrogaExpedientesResponse
+): boolean {
+  return Boolean(
+    detalle.plazo_notificacion?.cierre_administrativo_vigente ||
+      detalle.edicion?.cierre_administrativo_vigente ||
+      detalle.items?.some((it) => it.motivo_bloqueo === MSG_CIERRE_BLOQUEA_GESTION)
+  );
+}
 
 function esSolicitudItem(it: INotificacionProrrogaExpedienteItem): boolean {
   return it.tipo_expediente === "SOLICITUD_INSPECCION";
@@ -61,7 +78,7 @@ import {
 } from "../../ActasComprobacion/components/comprobacionOperativoBlocks";
 import { formatActuacionListDomicilioLinea } from "../../../utils/formatDomicilioLineaVisible";
 import { humanizarTipoActuacion } from "../../ActasComprobacion/utils/documentalLabelFormat";
-import { cierreNotificacionFilas } from "../utils/seguimientoNotificacionLabels";
+import { CierreAdministrativoHistorial } from "./CierreAdministrativoHistorial";
 
 type DocumentalCardShell = "glass" | "actuacion";
 
@@ -161,7 +178,7 @@ function NotificacionProrrogaExpedientesCard({
   /** Tras PATCH/DELETE exitoso: toast, refresh bandejas y cierre del modal (padre). */
   onExpedienteMutacionExitosa?: (
     mensaje: string,
-    alcance?: { solicitud: boolean }
+    alcance?: { solicitud?: boolean; cierre?: boolean }
   ) => void | Promise<void>;
   diasRestantes: string;
 }) {
@@ -227,9 +244,12 @@ function NotificacionProrrogaExpedientesCard({
     }
   };
 
+  const cierreVigente = detalle != null && hayCierreAdministrativoVigenteEnDetalle(detalle);
   const puedeEditarItem = (it: INotificacionProrrogaExpedienteItem) =>
+    !cierreVigente &&
     Boolean((it.puede_editar ?? ed?.puede_editar_expediente_prorroga) && actuacionId != null);
   const puedeEliminarItem = (it: INotificacionProrrogaExpedienteItem) =>
+    !cierreVigente &&
     Boolean(
       (it.puede_eliminar ?? it.puede_editar ?? ed?.puede_eliminar_expediente_prorroga ?? ed?.puede_editar_expediente_prorroga) &&
         actuacionId != null
@@ -257,7 +277,13 @@ function NotificacionProrrogaExpedientesCard({
         <>
           <PlazosNotificacionResumenFilas detalle={detalle} diasRestantes={diasRestantes} />
 
-          {bloqueoGlobal || detalle.plazo_notificacion?.prorrogas_suspendidas ? (
+          {cierreVigente ? (
+            <Alert severity="warning" sx={{ mt: 1.5, ...documentalGlassAlertSx }}>
+              <Typography variant="body2">
+                {ed?.motivos_bloqueo_expediente?.[0] ?? MSG_CIERRE_BLOQUEA_GESTION}
+              </Typography>
+            </Alert>
+          ) : bloqueoGlobal || detalle.plazo_notificacion?.prorrogas_suspendidas ? (
             <Alert severity="warning" sx={{ mt: 1.5, ...documentalGlassAlertSx }}>
               <Typography variant="body2" fontWeight={600} sx={{ mb: 0.5 }}>
                 Edición y eliminación bloqueadas
@@ -384,7 +410,7 @@ function NotificacionProrrogaExpedientesCard({
                     </Box>
                   ) : null}
 
-                  {!puedeEditarItem(it) && it.motivo_bloqueo ? (
+                  {!puedeEditarItem(it) && it.motivo_bloqueo && !cierreVigente ? (
                     <Alert severity="warning" sx={{ ...documentalGlassAlertSx, mt: 1 }}>
                       {it.motivo_bloqueo}
                     </Alert>
@@ -509,7 +535,7 @@ export type NotificacionDetalleDocumentalDialogProps = {
   /** Tras PATCH/DELETE exitoso de expediente de prórroga. */
   onExpedienteMutacionExitosa?: (
     mensaje: string,
-    alcance?: { solicitud: boolean }
+    alcance?: { solicitud?: boolean; cierre?: boolean }
   ) => void | Promise<void>;
   /** Permite pintar el bloqueo de una solicitud ya vigente sin esperar el fetch. */
   solicitudVigenteInicial?: boolean;
@@ -552,8 +578,13 @@ export function NotificacionDetalleDocumentalDialog({
   const [prorrogaLoading, setProrrogaLoading] = useState(false);
   const [prorrogaError, setProrrogaError] = useState<string | null>(null);
   const [prorrogaDetalleRefresh] = useState(0);
+  const [motivoCierre, setMotivoCierre] = useState<MotivoCierreAdministrativo>("DOCUMENTACION_PRESENTADA");
+  const feedback = useAppFeedback();
   const prorrogasSuspendidas = Boolean(prorrogaDetalle?.plazo_notificacion?.prorrogas_suspendidas);
   const solicitudVigente = prorrogasSuspendidas || solicitudVigenteInicial;
+  const esCierre = tipoGestion === "CIERRE_ADMINISTRATIVO";
+  const bloqueadaEnPlanificacion = row != null && estaBloqueadoParaGestionDocumental(row);
+  const visitaYaResuelta = row?.estado_operativo_pool === "resuelto";
 
   useEffect(() => {
     if (solicitudVigente && tipoGestion === "SOLICITUD_INSPECCION") {
@@ -608,7 +639,31 @@ export function NotificacionDetalleDocumentalDialog({
   }, [open, row?.id, row?.source_type, variant, prorrogaDetalleRefresh]);
 
   const ejecutarAlta = async () => {
-    await onGuardar();
+    if (!esCierre) {
+      await onGuardar();
+      return;
+    }
+    if (!row) return;
+    const hayNumero = expNumero.trim() !== "";
+    const hayFecha = expFecha.trim() !== "";
+    if (hayNumero !== hayFecha) {
+      feedback.error("Si cargás un expediente, completá número y fecha. También podés cerrar sin expediente.");
+      return;
+    }
+    try {
+      await registrarCierreAdministrativo(row.id, {
+        motivo: motivoCierre,
+        numero_expediente: hayNumero ? expNumero.trim() : null,
+        fecha_expediente: hayFecha ? expFecha : null,
+      });
+      await onExpedienteMutacionExitosa?.("Trámite cerrado.", { cierre: true });
+    } catch (e: unknown) {
+      const detail =
+        e && typeof e === "object" && "response" in e
+          ? (e as { response?: { data?: { detail?: string } } }).response?.data?.detail
+          : null;
+      feedback.error(typeof detail === "string" ? detail : "No se pudo cerrar el trámite.");
+    }
   };
 
   const headerTitulo = row != null ? notificacionModalTitulo(variant, esReinspeccionNotificacion) : "Notificación";
@@ -635,8 +690,13 @@ export function NotificacionDetalleDocumentalDialog({
             mode="edit"
             onSave={() => void ejecutarAlta()}
             loading={saving}
-            saveDisabled={solicitudVigente}
-            saveLabel={saving ? "Guardando…" : "Guardar expediente"}
+            saveDisabled={
+              (solicitudVigente && !esCierre) ||
+              (esCierre && (bloqueadaEnPlanificacion || visitaYaResuelta))
+            }
+            saveLabel={
+              saving ? "Guardando…" : esCierre ? "Cerrar trámite" : "Guardar expediente"
+            }
           />
         ) : undefined
       }
@@ -662,13 +722,16 @@ export function NotificacionDetalleDocumentalDialog({
                   appearance="glass"
                   label="Tipo de gestión"
                   value={tipoGestion}
-                  onChange={(e) =>
-                    onTipoGestionChange?.(
-                      e.target.value === "SOLICITUD_INSPECCION" ? "SOLICITUD_INSPECCION" : "PRORROGA"
-                    )
-                  }
+                  onChange={(e) => {
+                    const value = String(e.target.value);
+                    const next: TipoGestionNotificacion =
+                      value === "SOLICITUD_INSPECCION" || value === "CIERRE_ADMINISTRATIVO"
+                        ? value
+                        : "PRORROGA";
+                    onTipoGestionChange?.(next);
+                  }}
                   fullWidth
-                  disabled={saving || solicitudVigente}
+                  disabled={saving}
                   options={[
                     {
                       value: "PRORROGA",
@@ -680,33 +743,78 @@ export function NotificacionDetalleDocumentalDialog({
                       label: "Solicita inspección",
                       disabled: solicitudVigente,
                     },
+                    {
+                      value: "CIERRE_ADMINISTRATIVO",
+                      label: "Cerrar trámite",
+                    },
                   ]}
                 />
               </CrudFormSlot>
-              {solicitudVigente ? (
+              {solicitudVigente && !esCierre ? (
                 <Typography variant="caption" sx={{ display: "block", mb: 1, opacity: 0.8 }}>
                   {MSG_SOLICITUD_YA_VIGENTE}
                 </Typography>
               ) : null}
-              {prorrogaDetalle?.plazo_notificacion?.prorrogas_suspendidas ? (
+              {prorrogaDetalle?.plazo_notificacion?.prorrogas_suspendidas && !esCierre ? (
                 <Typography variant="caption" sx={{ display: "block", mb: 1, opacity: 0.8 }}>
                   No se puede cargar otra prórroga mientras la solicitud de inspección esté vigente.
                 </Typography>
               ) : null}
-              <CrudFormSlot label="Número de expediente" mode="edit" required error={Boolean(fieldErrors.expNumero)} helperText={fieldErrors.expNumero}>
+              {esCierre ? (
+                <AppSelect
+                  appearance="glass"
+                  label="Motivo del cierre"
+                  value={motivoCierre}
+                  onChange={(e) => setMotivoCierre(e.target.value as MotivoCierreAdministrativo)}
+                  fullWidth
+                  disabled={saving}
+                  options={MOTIVOS_CIERRE_ADMINISTRATIVO.map((item) => ({
+                    value: item.value,
+                    label: item.label,
+                  }))}
+                />
+              ) : null}
+              {esCierre && bloqueadaEnPlanificacion ? (
+                <Alert severity="warning" sx={{ ...documentalGlassAlertSx }}>
+                  No se puede cerrar el trámite mientras la notificación está en el pool o en una ruta.
+                  Retirala por el flujo de planificación si ese flujo lo permite. Desde aquí no se
+                  modifica la ruta, la orden de trabajo ni el trabajo.
+                </Alert>
+              ) : null}
+              {esCierre && visitaYaResuelta ? (
+                <Alert severity="warning" sx={{ ...documentalGlassAlertSx }}>
+                  Ya hay una reinspección realizada. El cierre administrativo no la reemplaza.
+                </Alert>
+              ) : null}
+              <CrudFormSlot
+                label="Número de expediente"
+                mode="edit"
+                required={!esCierre}
+                error={Boolean(fieldErrors.expNumero)}
+                helperText={fieldErrors.expNumero}
+              >
                 <AppTextField
                   appearance="glass"
                   label="Número de expediente"
                   value={expNumero}
                   onChange={(e) => onExpNumeroChange(e.target.value)}
                   fullWidth
-                  required
-                  disabled={saving || solicitudVigente}
+                  required={!esCierre}
+                  disabled={saving || (solicitudVigente && !esCierre)}
                   error={Boolean(fieldErrors.expNumero)}
-                  helperText={fieldErrors.expNumero || undefined}
+                  helperText={
+                    fieldErrors.expNumero ||
+                    (esCierre ? "Opcional para todos los motivos." : undefined)
+                  }
                 />
               </CrudFormSlot>
-              <CrudFormSlot label="Fecha de expediente" mode="edit" required error={Boolean(fieldErrors.expFecha)} helperText={fieldErrors.expFecha}>
+              <CrudFormSlot
+                label="Fecha de expediente"
+                mode="edit"
+                required={!esCierre}
+                error={Boolean(fieldErrors.expFecha)}
+                helperText={fieldErrors.expFecha}
+              >
                 <AppTextField
                   appearance="glass"
                   label="Fecha de expediente"
@@ -715,13 +823,13 @@ export function NotificacionDetalleDocumentalDialog({
                   onChange={(e) => onExpFechaChange(e.target.value)}
                   InputLabelProps={{ shrink: true }}
                   fullWidth
-                  required
-                  disabled={saving || solicitudVigente}
+                  required={!esCierre}
+                  disabled={saving || (solicitudVigente && !esCierre)}
                   error={Boolean(fieldErrors.expFecha)}
                   helperText={fieldErrors.expFecha || undefined}
                 />
               </CrudFormSlot>
-              {tipoGestion === "SOLICITUD_INSPECCION" ? null : (
+              {tipoGestion === "SOLICITUD_INSPECCION" || esCierre ? null : (
                 <CrudFormSlot label="Plazo otorgado (días)" mode="edit" required error={Boolean(fieldErrors.prorrogaDias)} helperText={fieldErrors.prorrogaDias}>
                   <AppTextField
                     appearance="glass"
@@ -777,11 +885,12 @@ export function NotificacionDetalleDocumentalDialog({
           ) : null}
 
           {row.source_type !== "COMPROBACION" ? (
-            <DocumentalBloque overline="Reinspección y cierre">
-              {cierreNotificacionFilas(row).map((f) => (
-                <DocumentalFila key={f.etiqueta} etiqueta={f.etiqueta} valor={f.valor} />
-              ))}
-            </DocumentalBloque>
+            <CierreAdministrativoHistorial
+              open={open}
+              actuacionId={row.id}
+              row={row}
+              onMutacion={(mensaje) => onExpedienteMutacionExitosa?.(mensaje, { cierre: true })}
+            />
           ) : null}
         </Stack>
       )}

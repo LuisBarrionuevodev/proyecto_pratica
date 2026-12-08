@@ -19,6 +19,9 @@ from app.domains.actuaciones.services.notificacion_plazo_expediente_edit_service
 from app.domains.actuaciones.services.notificacion_solicitud_inspeccion_service import (
     listar_solicitudes_vigentes,
 )
+from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+    hay_cierre_administrativo_vigente,
+)
 from app.domains.actuaciones.utils.solicitud_inspeccion_sql import hay_solicitud_inspeccion_vigente
 
 
@@ -78,13 +81,17 @@ def list_notificacion_prorroga_expedientes_for_actuacion(actuacion_id: int) -> D
     plazos_otorgados = len(items)
     items.extend(listar_solicitudes_vigentes(int(noti.id)))
 
+    cierre_vigente = hay_cierre_administrativo_vigente(int(noti.id))
     plazo_notificacion: Dict[str, Any] = {
         "plazo_legal_dias": noti.plazo_dias,
         "prorroga_total_dias": noti.prorroga_dias,
         "fecha_notificacion": noti.fecha_notificacion.isoformat() if noti.fecha_notificacion else None,
         "fecha_vencimiento": noti.fecha_vencimiento.isoformat() if noti.fecha_vencimiento else None,
         "prorrogas_suspendidas": hay_solicitud_inspeccion_vigente(int(noti.id)),
+        "cierre_administrativo_vigente": cierre_vigente,
     }
+    edicion = evaluar_notificacion_edicion_permisos(act)
+    edicion["cierre_administrativo_vigente"] = cierre_vigente
 
     return {
         "actuacion_id": act.id,
@@ -92,5 +99,5 @@ def list_notificacion_prorroga_expedientes_for_actuacion(actuacion_id: int) -> D
         "plazos_otorgados": plazos_otorgados,
         "plazo_notificacion": plazo_notificacion,
         "items": items,
-        "edicion": evaluar_notificacion_edicion_permisos(act),
+        "edicion": edicion,
     }

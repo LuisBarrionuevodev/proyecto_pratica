@@ -15,13 +15,27 @@ from app.domains.actuaciones.services.notificacion_iniciador_service import (
     list_reinspeccion_notificacion_operativas,
     sync_iniciadores_reinspeccion_notificacion,
 )
+from app.domains.actuaciones.services.notificacion_plazo_expediente_edit_service import (
+    delete_notificacion_prorroga_expediente,
+    update_notificacion_prorroga_expediente,
+)
 from app.domains.actuaciones.services.notificacion_timing_service import inicializar_timing_notificacion
 from app.domains.actuaciones.services.pendientes_service import (
     build_notificacion_expediente_bandeja_metrics,
     get_pendientes_expediente,
 )
 from app.domains.actuaciones.schemas.pendientes_filters import ActuacionesPendientesFilters
-from app.models import Actuaciones, Contribuyente, Domicilio, IniciadorRuta, Notificacion, OrdenTrabajo, User
+from app.models import (
+    Actuaciones,
+    Contribuyente,
+    Domicilio,
+    Expediente,
+    IniciadorRuta,
+    Notificacion,
+    OrdenTrabajo,
+    RutaItem,
+    User,
+)
 
 
 def _unique_num() -> str:
@@ -221,5 +235,188 @@ def test_prorroga_no_duplica_iniciador_pendiente(app_ctx) -> None:
             deleted_at=None,
         ).count()
         assert before_sync == after_sync == 1
+    finally:
+        db.session.rollback()
+
+
+def _operativos_pendientes(notificacion_id: int) -> list[IniciadorRuta]:
+    return (
+        IniciadorRuta.query.filter_by(
+            notificacion_id=notificacion_id,
+            tipo_iniciador="REINSPECCION_NOTIFICACION",
+            estado_iniciador="PENDIENTE",
+            deleted_at=None,
+        )
+        .order_by(IniciadorRuta.id.asc())
+        .all()
+    )
+
+
+def test_eliminar_prorroga_vuelve_a_pendiente_reinspeccion_sin_sync(app_ctx) -> None:
+    """Al quitar la prórroga que la había sacado de vencida, reaparece en reinspección sin sync global."""
+    try:
+        act, noti, ini = _mk_vencida_con_iniciador()
+        complete_expediente_from_actuacion(
+            act.id,
+            {
+                "expediente_numero": _unique_num(),
+                "fecha_expediente": date.today().isoformat(),
+                "source_type": "NOTIFICACION",
+                "prorroga_dias": 15,
+            },
+        )
+        db.session.refresh(noti)
+        db.session.refresh(ini)
+        assert noti.fecha_vencimiento is not None and noti.fecha_vencimiento > date.today()
+        assert act.id not in _pendientes_reinspeccion_ids()
+        assert ini.estado_iniciador == "ANULADO"
+        ex = (
+            Expediente.query.filter_by(notificacion_id=noti.id, tipo_expediente="PRORROGA_NOTIFICACION")
+            .filter(Expediente.deleted_at.is_(None))
+            .one()
+        )
+        delete_notificacion_prorroga_expediente(act.id, ex.id)
+        db.session.refresh(noti)
+        db.session.refresh(ini)
+        assert noti.fecha_vencimiento is not None and noti.fecha_vencimiento <= date.today()
+        assert act.id in _pendientes_reinspeccion_ids()
+        assert act.id not in _en_plazo_ids()
+        pendientes = _operativos_pendientes(int(noti.id))
+        assert len(pendientes) == 1
+        assert int(pendientes[0].id) != int(ini.id)
+        assert ini.estado_iniciador == "ANULADO"
+        assert RutaItem.query.filter_by(iniciador_ruta_id=pendientes[0].id).count() == 0
+    finally:
+        db.session.rollback()
+
+
+def test_eliminar_prorroga_que_sigue_en_plazo_permanece_en_plazo(app_ctx) -> None:
+    """Si tras borrar una prórroga el vencimiento sigue en el futuro, no vuelve a reinspección."""
+    try:
+        act, noti, ini = _mk_vencida_con_iniciador()
+        complete_expediente_from_actuacion(
+            act.id,
+            {
+                "expediente_numero": _unique_num(),
+                "fecha_expediente": date.today().isoformat(),
+                "source_type": "NOTIFICACION",
+                "prorroga_dias": 15,
+            },
+        )
+        complete_expediente_from_actuacion(
+            act.id,
+            {
+                "expediente_numero": _unique_num(),
+                "fecha_expediente": date.today().isoformat(),
+                "source_type": "NOTIFICACION",
+                "prorroga_dias": 10,
+            },
+        )
+        db.session.refresh(noti)
+        assert noti.fecha_vencimiento is not None and noti.fecha_vencimiento > date.today()
+        ultima = (
+            Expediente.query.filter_by(notificacion_id=noti.id, tipo_expediente="PRORROGA_NOTIFICACION")
+            .filter(Expediente.deleted_at.is_(None))
+            .order_by(Expediente.id.desc())
+            .first()
+        )
+        assert ultima is not None
+        delete_notificacion_prorroga_expediente(act.id, ultima.id)
+        db.session.refresh(noti)
+        db.session.refresh(ini)
+        assert noti.fecha_vencimiento is not None and noti.fecha_vencimiento > date.today()
+        assert act.id in _en_plazo_ids()
+        assert act.id not in _pendientes_reinspeccion_ids()
+        assert _operativos_pendientes(int(noti.id)) == []
+        assert ini.estado_iniciador == "ANULADO"
+    finally:
+        db.session.rollback()
+
+
+def test_editar_prorroga_a_vencida_vuelve_a_pendiente_reinspeccion(app_ctx) -> None:
+    """Bajar los días de una prórroga hasta vencerla reabre un único iniciador pendiente."""
+    try:
+        act, noti, ini = _mk_vencida_con_iniciador()
+        complete_expediente_from_actuacion(
+            act.id,
+            {
+                "expediente_numero": _unique_num(),
+                "fecha_expediente": date.today().isoformat(),
+                "source_type": "NOTIFICACION",
+                "prorroga_dias": 15,
+            },
+        )
+        ex = (
+            Expediente.query.filter_by(notificacion_id=noti.id, tipo_expediente="PRORROGA_NOTIFICACION")
+            .filter(Expediente.deleted_at.is_(None))
+            .one()
+        )
+        update_notificacion_prorroga_expediente(
+            act.id,
+            ex.id,
+            numero_expediente=ex.numero_expediente,
+            fecha_expediente=date.today(),
+            plazo_otorgado=0,
+        )
+        db.session.refresh(noti)
+        assert noti.fecha_vencimiento is not None and noti.fecha_vencimiento <= date.today()
+        assert act.id in _pendientes_reinspeccion_ids()
+        pendientes = _operativos_pendientes(int(noti.id))
+        assert len(pendientes) == 1
+        assert RutaItem.query.filter_by(iniciador_ruta_id=pendientes[0].id).count() == 0
+    finally:
+        db.session.rollback()
+
+
+def test_editar_prorroga_que_sigue_en_plazo_permanece_en_plazo(app_ctx) -> None:
+    """Si al editar la prórroga el vencimiento sigue futuro, permanece en En plazo."""
+    try:
+        act, noti, ini = _mk_vencida_con_iniciador()
+        complete_expediente_from_actuacion(
+            act.id,
+            {
+                "expediente_numero": _unique_num(),
+                "fecha_expediente": date.today().isoformat(),
+                "source_type": "NOTIFICACION",
+                "prorroga_dias": 15,
+            },
+        )
+        ex = (
+            Expediente.query.filter_by(notificacion_id=noti.id, tipo_expediente="PRORROGA_NOTIFICACION")
+            .filter(Expediente.deleted_at.is_(None))
+            .one()
+        )
+        update_notificacion_prorroga_expediente(
+            act.id,
+            ex.id,
+            numero_expediente=ex.numero_expediente,
+            fecha_expediente=date.today(),
+            plazo_otorgado=10,
+        )
+        db.session.refresh(noti)
+        db.session.refresh(ini)
+        assert noti.fecha_vencimiento is not None and noti.fecha_vencimiento > date.today()
+        assert act.id in _en_plazo_ids()
+        assert act.id not in _pendientes_reinspeccion_ids()
+        assert _operativos_pendientes(int(noti.id)) == []
+        assert ini.estado_iniciador == "ANULADO"
+    finally:
+        db.session.rollback()
+
+
+def test_vencida_por_paso_del_tiempo_sin_iniciador_no_entra_hasta_el_sync(
+    app_ctx, actor_user_id: int
+) -> None:
+    """Vencer por el calendario, sin editar nada, no crea el iniciador hasta el sync."""
+    try:
+        act, noti, _ini = _mk_vencida_con_iniciador()
+        IniciadorRuta.query.filter_by(notificacion_id=noti.id).delete(synchronize_session=False)
+        db.session.flush()
+        assert noti.fecha_vencimiento is not None and noti.fecha_vencimiento <= date.today()
+        assert act.id not in _pendientes_reinspeccion_ids()
+        assert _operativos_pendientes(int(noti.id)) == []
+        sync_iniciadores_reinspeccion_notificacion(actor_user_id=actor_user_id)
+        assert act.id in _pendientes_reinspeccion_ids()
+        assert len(_operativos_pendientes(int(noti.id))) == 1
     finally:
         db.session.rollback()

@@ -1,6 +1,7 @@
 """
 Congela la Fase A: actuación base (max id) y estados bloqueantes para REINSPECCION_NOTIFICACION.
-Fase B: idempotencia ante IntegrityError (único en BD) y mocks de sesión para sync sin app context.
+Fase B: idempotencia ante IntegrityError y sync unitario con las dependencias actuales
+(candado de notificación, cierre vigente, relectura FOR UPDATE).
 """
 
 from __future__ import annotations
@@ -71,8 +72,17 @@ def test_estados_no_bloqueantes_coinciden_con_inactive_estados():
         assert estado_bloquea_nueva_materializacion_reinspeccion_notificacion(s) is False
 
 
-def _patch_session_sync_unit(monkeypatch):
-    """Sync sin contexto Flask ni DB: savepoint simulado + flush no-op + sin reconciliación DB."""
+def _iniciador_stub(nid: int) -> SimpleNamespace:
+    return SimpleNamespace(id=900 + int(nid), estado_iniciador="PENDIENTE", notificacion_id=int(nid))
+
+
+def _patch_session_sync_unit(monkeypatch, *, bloqueante=None, cierre_vigente=False):
+    """
+    Sync unitario sin DB: savepoint simulado y las lecturas que hoy hace materializar.
+
+    Política actual: candado de la notificación, omitir si hay cierre vigente,
+    reutilizar iniciador bloqueante, y tras IntegrityError releer ese iniciador.
+    """
     monkeypatch.setattr(
         notificacion_iniciador_service.db.session,
         "begin_nested",
@@ -89,11 +99,33 @@ def _patch_session_sync_unit(monkeypatch):
         "resolve_domicilio_operativo_para_iniciador",
         lambda dom_id: int(dom_id),
     )
+    monkeypatch.setattr(
+        notificacion_iniciador_service,
+        "lock_notificacion_para_reinspeccion",
+        lambda nid: SimpleNamespace(id=int(nid), deleted_at=None),
+    )
+    monkeypatch.setattr(
+        "app.domains.actuaciones.services.notificacion_cierre_administrativo_service._cierre_vigente_candado",
+        lambda nid: SimpleNamespace(id=1, notificacion_id=int(nid)) if cierre_vigente else None,
+    )
+    if bloqueante is None:
+        monkeypatch.setattr(
+            notificacion_iniciador_service,
+            "iniciador_reinspeccion_notificacion_bloqueante",
+            lambda nid, for_update=False: None,
+        )
+    else:
+        monkeypatch.setattr(
+            notificacion_iniciador_service,
+            "iniciador_reinspeccion_notificacion_bloqueante",
+            bloqueante,
+        )
 
 
 def test_sync_segunda_corrida_no_agrega_cuando_existe_bloqueo(monkeypatch):
     """
-    Primera corrida: sin bloqueo → 1 alta. Segunda: existe bloqueo → 0 altas (idempotencia lógica).
+    Primera corrida: sin cierre ni iniciador bloqueante → 1 alta.
+    Segunda: el atajo de bloqueo evita otra materialización.
     """
     today = date.today()
     noti = SimpleNamespace(
@@ -199,7 +231,8 @@ def test_sync_cero_altas_si_bloqueo_desde_el_inicio(monkeypatch):
 
 def test_sync_integrity_error_es_idempotente_sin_commit(monkeypatch):
     """
-    Fase B: colisión única en flush (carrera / doble sync) → 0 creados, sin propagar error.
+    Fase B: colisión en flush. La relectura FOR UPDATE encuentra el iniciador
+    concurrente → colision, 0 creados, sin commit.
     """
     today = date.today()
     noti = SimpleNamespace(
@@ -229,11 +262,20 @@ def test_sync_integrity_error_es_idempotente_sin_commit(monkeypatch):
         lambda nid: False,
     )
 
-    _patch_session_sync_unit(monkeypatch)
+    recuperacion = {"flush_failed": False}
+
+    def bloqueante(nid, for_update=False):
+        if recuperacion["flush_failed"]:
+            recuperacion["flush_failed"] = False
+            return _iniciador_stub(nid)
+        return None
+
+    _patch_session_sync_unit(monkeypatch, bloqueante=bloqueante)
 
     commits: list = []
 
     def flush_raises():
+        recuperacion["flush_failed"] = True
         raise IntegrityError("mock", {}, None)
 
     monkeypatch.setattr(notificacion_iniciador_service.db.session, "flush", flush_raises)
@@ -252,7 +294,8 @@ def test_sync_integrity_error_es_idempotente_sin_commit(monkeypatch):
 
 def test_sync_doble_corrida_integrity_luego_exito(monkeypatch):
     """
-    Primera corrida: IntegrityError (otro proceso insertó). Segunda: sin colisión → 1 alta.
+    Primera corrida: IntegrityError y relectura del iniciador concurrente.
+    Segunda: sin colisión ni cierre vigente → 1 alta.
     """
     today = date.today()
     noti = SimpleNamespace(
@@ -282,13 +325,22 @@ def test_sync_doble_corrida_integrity_luego_exito(monkeypatch):
         lambda nid: False,
     )
 
-    _patch_session_sync_unit(monkeypatch)
+    recuperacion = {"flush_failed": False}
+
+    def bloqueante(nid, for_update=False):
+        if recuperacion["flush_failed"]:
+            recuperacion["flush_failed"] = False
+            return _iniciador_stub(nid)
+        return None
+
+    _patch_session_sync_unit(monkeypatch, bloqueante=bloqueante)
 
     flush_n = {"n": 0}
 
     def flush_maybe_raise():
         flush_n["n"] += 1
         if flush_n["n"] == 1:
+            recuperacion["flush_failed"] = True
             raise IntegrityError("mock", {}, None)
 
     monkeypatch.setattr(

@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from app.database import db
-from app.domains.rutas_trabajo.services.auth_service import validate_actor_user_id
+from app.domains.rutas_trabajo.services.auth_service import resolve_actor_user_id, validate_actor_user_id
 from app.models import (
     Actuaciones,
     Domicilio,
@@ -36,6 +36,9 @@ from app.domains.actuaciones.utils.actuacion_base_workflow_documental import (
 )
 from app.domains.actuaciones.utils.notificacion_motivo_composicion import (
     criterio_sql_motivo_composicion,
+)
+from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+    criterio_cierre_administrativo_vigente,
 )
 from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
     TIPO_SOLICITUD_INSPECCION,
@@ -273,6 +276,7 @@ def _eligible_inspecciones_vencidas() -> list[Actuaciones]:
         .filter(Notificacion.fecha_vencimiento <= today)
         .filter(~subq_reinsp)
         .filter(~subq_reinsp_via_ruta)
+        .filter(~criterio_cierre_administrativo_vigente(Notificacion.id))
         .all()
     )
 
@@ -345,7 +349,7 @@ def materializar_iniciador_reinspeccion_notificacion(
     fecha_origen: date,
     actor_user_id: int,
     observaciones: str,
-) -> tuple[IniciadorRuta, str]:
+) -> tuple[IniciadorRuta | None, str]:
     """
     Reutiliza el iniciador bloqueante o crea uno ``PENDIENTE``.
 
@@ -367,7 +371,8 @@ def materializar_iniciador_reinspeccion_notificacion(
         observaciones: texto propio del camino que crea.
 
     Retorno:
-        Par (iniciador, ``"creado"``, ``"existente"`` o ``"colision"``).
+        Par (iniciador o None, ``"creado"``, ``"existente"``, ``"colision"`` u ``"omitido"``).
+        ``omitido`` significa que hay un cierre administrativo vigente y no se crea iniciador.
 
     Errores:
         ValueError: sin domicilio operativo o sin notificación vigente.
@@ -376,6 +381,12 @@ def materializar_iniciador_reinspeccion_notificacion(
     if fecha_origen is None:
         raise ValueError("La reinspección no tiene fecha de origen")
     lock_notificacion_para_reinspeccion(int(notificacion_id))
+    from app.domains.actuaciones.services.notificacion_cierre_administrativo_service import (
+        _cierre_vigente_candado,
+    )
+
+    if _cierre_vigente_candado(int(notificacion_id)) is not None:
+        return None, "omitido"
     existente = iniciador_reinspeccion_notificacion_bloqueante(
         int(notificacion_id),
         for_update=True,
@@ -604,6 +615,65 @@ def _revoke_obsolete_reinspeccion_notificacion_iniciadores(today: date) -> int:
     return n
 
 
+def asegurar_iniciador_reinspeccion_si_corresponde(
+    *,
+    actuacion: Actuaciones,
+    notificacion: Notificacion,
+    actor_user_id: int | None = None,
+    observaciones: str | None = None,
+    today: date | None = None,
+) -> tuple[IniciadorRuta | None, str]:
+    """
+    Deja un iniciador pendiente si, tras un cambio de plazo, la notificación vuelve a reinspección.
+
+    Solo esta notificación. No corre el sync global. No asigna pool, grupo, ruta ni
+    inspector. Si hay cierre vigente, no crea. Si ya hay un iniciador bloqueante, lo
+    reutiliza. Si sigue en plazo y no hay solicitud vigente, no crea.
+
+    Parámetros:
+        actuacion: actuación de la notificación.
+        notificacion: con ``fecha_vencimiento`` ya recalculada y flusheada.
+        actor_user_id: usuario de auditoría; si falta, sale del JWT.
+        observaciones: texto del alta; por defecto indica reposición por plazo.
+        today: fecha de corte; por defecto ``date.today()``.
+
+    Retorno:
+        Par (iniciador o None, ``"creado"``, ``"existente"``, ``"colision"``,
+        ``"omitido"`` o ``"no_corresponde"``).
+
+    Errores:
+        ValueError: sin domicilio, sin notificación vigente o sin usuario autenticado.
+    """
+    from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
+        hay_solicitud_inspeccion_vigente,
+    )
+
+    hoy = today or date.today()
+    if notificacion.id is None:
+        raise ValueError("La notificación no tiene id")
+    solicitud = hay_solicitud_inspeccion_vigente(int(notificacion.id))
+    vencida = (
+        notificacion.fecha_vencimiento is not None and notificacion.fecha_vencimiento <= hoy
+    )
+    if not solicitud and not vencida:
+        return None, "no_corresponde"
+    if not actuacion.domicilio_id or actuacion.id is None:
+        raise ValueError("La notificación no tiene domicilio para volver a la reinspección.")
+    user_id = resolve_actor_user_id(actor_user_id)
+    fecha_origen = notificacion.fecha_vencimiento or hoy
+    obs = observaciones or (
+        "Reposición por cambio de plazo de la notificación. Sin asignación de ruta."
+    )
+    return materializar_iniciador_reinspeccion_notificacion(
+        notificacion_id=int(notificacion.id),
+        actuacion_id=int(actuacion.id),
+        domicilio_origen_id=int(actuacion.domicilio_id),
+        fecha_origen=fecha_origen,
+        actor_user_id=user_id,
+        observaciones=obs,
+    )
+
+
 def revoke_reinspeccion_notificacion_iniciadores_obsoletos(
     *,
     today: date | None = None,
@@ -811,6 +881,7 @@ def list_reinspeccion_notificacion_operativas(
             .filter(~subq_reinsp)
             .filter(~subq_item_realizado)
             .filter(~subq_reinsp_via_item)
+            .filter(~criterio_cierre_administrativo_vigente(Notificacion.id))
         )
     )
     if desde is not None:

@@ -18,6 +18,7 @@ class Expediente(db.Model):
             "PRORROGA_NOTIFICACION",
             "OTRO",
             "SOLICITUD_INSPECCION",
+            "CIERRE_ADMINISTRATIVO",
             name="tipo_expediente_enum",
         ),
         nullable=True,

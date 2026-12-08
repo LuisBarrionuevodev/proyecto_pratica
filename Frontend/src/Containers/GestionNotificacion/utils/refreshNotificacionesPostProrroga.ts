@@ -41,17 +41,23 @@ export function slicesTrasMutacionSolicitud(): OperativaNotificacionSlice[] {
 }
 
 /**
+ * Alta, edición o eliminación de prórroga: puede ir de En plazo a Pendiente
+ * reinspección o al revés. Recarga las tres bandejas operativas, sin esperar
+ * a «Sincronizar vencimientos».
+ */
+export function slicesTrasMutacionProrroga(): OperativaNotificacionSlice[] {
+  return [...MUTATION_INVALIDATE_ALL_OPERATIVE];
+}
+
+/**
  * Determina qué snapshots invalidar tras alta/edición/eliminación de expediente o prórroga.
- * Desde reinspección puede mover ítems hacia bandejas de plazo.
+ * El plazo puede mover la fila a Pendiente reinspección o devolverla a En plazo / Por vencer.
  */
 export function resolveNotificacionMutationInvalidateTabs(
-  activeSlice: PlazoOperativoSlice,
-  fromReinspeccionModal: boolean
+  _activeSlice: PlazoOperativoSlice,
+  _fromReinspeccionModal: boolean
 ): OperativaNotificacionSlice[] {
-  if (activeSlice === "vencidas_o_hoy" || fromReinspeccionModal) {
-    return MUTATION_INVALIDATE_ALL_OPERATIVE;
-  }
-  return MUTATION_INVALIDATE_PLAZO;
+  return MUTATION_INVALIDATE_ALL_OPERATIVE;
 }
 
 /**

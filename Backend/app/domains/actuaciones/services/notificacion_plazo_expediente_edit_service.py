@@ -3,6 +3,8 @@ Edición y eliminación controladas del expediente de prórroga ligado a una not
 
 Regla de negocio:
 - Solo el **último** expediente ``PRORROGA_NOTIFICACION`` activo puede editarse o eliminarse.
+- Mientras haya un cierre administrativo vigente, las prórrogas siguen visibles pero no se
+  editan ni se eliminan. Al anular el cierre, vuelve la regla de la solicitud si sigue vigente.
 - Mientras haya una solicitud de inspección vigente, todas las prórrogas quedan suspendidas:
   se ven y conservan sus días, pero no se editan, no se eliminan y no se carga otra.
 - Bloqueo por uso operativo real de la reinspección (iniciador CUMPLIDO, ruta REALIZADA, acta REINSPECCION),
@@ -16,13 +18,19 @@ import logging
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Tuple
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from app.database import db
 from app.domains.actuaciones.services.notificacion_iniciador_service import (
+    asegurar_iniciador_reinspeccion_si_corresponde,
     revoke_reinspeccion_notificacion_iniciadores_obsoletos,
 )
 from app.models import Actuaciones, Expediente, IniciadorRuta, Notificacion, RutaItem
+from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+    MSG_GESTION_CON_CIERRE,
+    hay_cierre_administrativo_vigente,
+)
 from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
     MSG_PRORROGAS_SUSPENDIDAS,
     hay_solicitud_inspeccion_vigente,
@@ -187,6 +195,13 @@ def evaluar_expediente_prorroga_permisos(notificacion_id: int, expediente_id: in
         Ninguno (solo lectura).
     """
     motivos: List[str] = []
+    if hay_cierre_administrativo_vigente(int(notificacion_id)):
+        return {
+            "puede_editar": False,
+            "puede_eliminar": False,
+            "es_ultimo_expediente_activo": False,
+            "motivos_bloqueo": [MSG_GESTION_CON_CIERRE],
+        }
     if hay_solicitud_inspeccion_vigente(int(notificacion_id)):
         return {
             "puede_editar": False,
@@ -247,6 +262,17 @@ def evaluar_notificacion_edicion_permisos(act: Actuaciones) -> Dict[str, Any]:
         }
 
     nid = int(act.notificacion_id)
+    if hay_cierre_administrativo_vigente(nid):
+        motivos.append(MSG_GESTION_CON_CIERRE)
+        return {
+            "puede_editar_expediente_prorroga": False,
+            "puede_eliminar_expediente_prorroga": False,
+            "notificacion_usada_como_iniciador": False,
+            "reinspeccion_operativamente_usada": False,
+            "prorrogas_suspendidas": False,
+            "motivos_bloqueo_expediente": motivos,
+            "motivos_bloqueo_eliminar_expediente": list(motivos),
+        }
     if hay_solicitud_inspeccion_vigente(nid):
         motivos.append(MSG_PRORROGAS_SUSPENDIDAS)
         return {
@@ -423,6 +449,7 @@ def update_notificacion_prorroga_expediente(
         LookupError: 404 actuación o expediente.
         ValueError: 400 reglas de negocio o payload.
         RuntimeError: 409 conflicto de unicidad (número/año ya existe en otro expediente).
+        ValueError: 400 si hay que reponer el iniciador y falta domicilio o usuario.
     """
     act, noti, ex = _resolver_notificacion_y_expediente_prorroga(actuacion_id, expediente_id)
 
@@ -454,8 +481,13 @@ def update_notificacion_prorroga_expediente(
     db.session.add(ex)
 
     recalcular_vencimiento_notificacion_desde_expedientes(noti)
-    db.session.flush()
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        raise RuntimeError("Ya existe otro expediente con ese número y año") from None
     revoke_reinspeccion_notificacion_iniciadores_obsoletos()
+    asegurar_iniciador_reinspeccion_si_corresponde(actuacion=act, notificacion=noti)
     db.session.commit()
 
     return {
@@ -478,7 +510,8 @@ def delete_notificacion_prorroga_expediente(actuacion_id: int, expediente_id: in
 
     Mismas reglas de permiso que ``update_notificacion_prorroga_expediente`` (último activo; bloqueo por uso real).
     Tras marcar ``deleted_at``, se vuelve a sumar ``prorroga_dias`` solo con filas activas y se
-    recalcula ``fecha_vencimiento``.
+    recalcula ``fecha_vencimiento``. Si el vencimiento vuelve al pasado, deja un único
+    iniciador pendiente de reinspección, sin pool ni ruta. Si sigue en plazo, no crea.
 
     Parámetros:
         actuacion_id: actuación de contexto.
@@ -502,6 +535,7 @@ def delete_notificacion_prorroga_expediente(actuacion_id: int, expediente_id: in
     recalcular_vencimiento_notificacion_desde_expedientes(noti)
     db.session.flush()
     revoke_reinspeccion_notificacion_iniciadores_obsoletos()
+    asegurar_iniciador_reinspeccion_si_corresponde(actuacion=act, notificacion=noti)
     db.session.commit()
 
     return {

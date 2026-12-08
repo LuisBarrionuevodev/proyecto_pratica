@@ -117,3 +117,55 @@ def test_post_declarar_sin_expediente_sin_jwt_401(client):
     resp = client.post("/actuaciones/1/comprobacion/declarar-sin-expediente-envio")
     assert resp.status_code == 401
     assert "detail" in (resp.get_json() or {})
+
+
+def test_mutaciones_cierre_administrativo_sin_jwt_401(client):
+    """El cierre no puede llegar al servicio sin verificar el Bearer."""
+    rutas = (
+        ("post", "/actuaciones/1/notificacion/cierre-administrativo"),
+        ("patch", "/actuaciones/1/notificacion/cierre-administrativo"),
+        ("post", "/actuaciones/1/notificacion/cierre-administrativo/anular"),
+        ("post", "/actuaciones/1/notificacion/cierre-administrativo/desvincular-expediente"),
+    )
+    for method, path in rutas:
+        resp = getattr(client, method)(path, json={"motivo": "DOCUMENTACION_PRESENTADA"})
+        assert resp.status_code == 401
+        assert "detail" in (resp.get_json() or {})
+
+
+def test_post_cierre_administrativo_con_jwt_no_es_401(client, auth_headers):
+    """Con Bearer, una actuación inexistente es 404 y no un rechazo de identidad."""
+    resp = client.post(
+        "/actuaciones/999999/notificacion/cierre-administrativo",
+        json={"motivo": "DOCUMENTACION_PRESENTADA"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 404
+    assert resp.get_json()["detail"] != "Usuario no autorizado."
+
+
+def test_mutaciones_prorroga_expediente_sin_jwt_401(client):
+    """Editar o borrar prórroga exige Bearer: el iniciador de reinspección se audita con el JWT."""
+    rutas = (
+        ("patch", "/actuaciones/1/notificacion/expedientes-prorroga/1"),
+        ("delete", "/actuaciones/1/notificacion/expedientes-prorroga/1"),
+    )
+    for method, path in rutas:
+        resp = getattr(client, method)(path, json={"plazo_otorgado": 1})
+        assert resp.status_code == 401
+        assert "detail" in (resp.get_json() or {})
+
+
+def test_patch_prorroga_expediente_con_jwt_no_es_usuario_no_autorizado(client, auth_headers):
+    """Con Bearer, una actuación inexistente no se confunde con identidad inválida."""
+    resp = client.patch(
+        "/actuaciones/999999/notificacion/expedientes-prorroga/1",
+        json={
+            "numero_expediente": "000001",
+            "fecha_expediente": "2026-03-08",
+            "plazo_otorgado": 4,
+        },
+        headers=auth_headers,
+    )
+    assert resp.status_code == 404
+    assert resp.get_json()["detail"] != "Usuario no autorizado."

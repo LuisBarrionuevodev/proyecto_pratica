@@ -4,7 +4,15 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { IActuacionesPendientesItem } from "../../../api/actuacionesPendientesApi";
+import type { ICierreAdministrativo } from "../../../api/actuacionesPendientesApi";
 import {
+  CierreAdministrativoAcciones,
+  CierreAdministrativoCuerpo,
+  CIERRE_ELIMINAR_CONFIRMACION,
+  CIERRE_LIBERAR_EXPEDIENTE_CONFIRMACION,
+} from "../components/CierreAdministrativoHistorial";
+import {
+  MSG_CIERRE_BLOQUEA_GESTION,
   NotificacionDetalleDocumentalDialog,
   NotificacionProrrogaExpedientesCard,
   PlazosNotificacionResumenFilas,
@@ -135,9 +143,27 @@ describe("NotificacionDetalleDocumentalDialog", () => {
     expect(html).toContain(
       "Ya hay una solicitud de inspección vigente para esta notificación. Anulala para registrar otra. El expediente anterior se conserva."
     );
-    expect(html).toContain('aria-disabled="true"');
     expect(html).toContain("Mui-disabled");
+    expect(html).toContain('disabled=""');
     expect(html).toContain("Guardar expediente");
+  });
+
+  it("con solicitud vigente, Cerrar trámite no muestra el aviso ni bloquea el cierre", () => {
+    const html = render(
+      <NotificacionDetalleDocumentalDialog
+        {...dialogProps}
+        row={baseRow}
+        variant="soloExpediente"
+        solicitudVigenteInicial
+        tipoGestion="CIERRE_ADMINISTRATIVO"
+      />
+    );
+    expect(html).not.toContain("Ya hay una solicitud de inspección vigente");
+    expect(html).not.toContain("No se puede cargar otra prórroga");
+    expect(html).toContain("Cerrar trámite");
+    expect(html).toContain("Presenta la documentación");
+    expect(html).toContain("Opcional para todos los motivos.");
+    expect(html).not.toContain("Guardar expediente");
   });
 
   it("historial relata las cuatro etapas con fecha de origen", () => {
@@ -280,5 +306,249 @@ describe("NotificacionProrrogaExpedientesCard", () => {
     expect(html).toContain("no se puede editar ni anular");
     expect(html).not.toContain(">Editar<");
     expect(html).not.toContain(">Anular<");
+  });
+
+  it("con cierre vigente muestra prórroga y solicitud sin botones", () => {
+    const html = render(
+      <NotificacionProrrogaExpedientesCard
+        loading={false}
+        error={null}
+        detalle={{
+          ...detalleMock,
+          plazo_notificacion: {
+            ...detalleMock.plazo_notificacion,
+            cierre_administrativo_vigente: true,
+            prorrogas_suspendidas: true,
+          },
+          edicion: {
+            puede_editar_expediente_prorroga: false,
+            puede_eliminar_expediente_prorroga: false,
+            motivos_bloqueo_expediente: [MSG_CIERRE_BLOQUEA_GESTION],
+          },
+          items: [
+            {
+              ...detalleMock.items[0],
+              puede_editar: false,
+              puede_eliminar: false,
+              motivo_bloqueo: MSG_CIERRE_BLOQUEA_GESTION,
+            },
+            {
+              id: 9,
+              numero_expediente: "111111",
+              anio: "2026",
+              fecha_expediente: "2026-06-04",
+              created_at: null,
+              tipo_expediente: "SOLICITUD_INSPECCION",
+              plazo_otorgado: null,
+              puede_editar: false,
+              puede_eliminar: false,
+              motivo_bloqueo: MSG_CIERRE_BLOQUEA_GESTION,
+            },
+          ],
+        }}
+        actuacionId={1}
+        diasRestantes="15 días"
+      />
+    );
+    expect(html).toContain("969717");
+    expect(html).toContain("111111");
+    expect(html).toContain("Prórroga");
+    expect(html).toContain("Solicita inspección");
+    expect(html).toContain(MSG_CIERRE_BLOQUEA_GESTION);
+    expect(html).not.toContain("Las prórrogas están suspendidas");
+    expect(html).not.toContain(">Editar<");
+    expect(html).not.toContain(">Eliminar<");
+    expect(html).not.toContain(">Anular<");
+  });
+
+  it("bloquea prórroga y solicitud aunque el flag de plazo no venga", () => {
+    const html = render(
+      <NotificacionProrrogaExpedientesCard
+        loading={false}
+        error={null}
+        detalle={{
+          ...detalleMock,
+          plazo_notificacion: {
+            ...detalleMock.plazo_notificacion,
+            prorrogas_suspendidas: true,
+          },
+          edicion: {
+            puede_editar_expediente_prorroga: true,
+            puede_eliminar_expediente_prorroga: true,
+            motivos_bloqueo_expediente: [],
+          },
+          items: [
+            {
+              ...detalleMock.items[0],
+              puede_editar: true,
+              puede_eliminar: true,
+              motivo_bloqueo: MSG_CIERRE_BLOQUEA_GESTION,
+            },
+            {
+              id: 9,
+              numero_expediente: "111111",
+              anio: "2026",
+              fecha_expediente: "2026-06-04",
+              created_at: null,
+              tipo_expediente: "SOLICITUD_INSPECCION",
+              plazo_otorgado: null,
+              puede_editar: true,
+              puede_eliminar: true,
+              motivo_bloqueo: MSG_CIERRE_BLOQUEA_GESTION,
+            },
+          ],
+        }}
+        actuacionId={1}
+        diasRestantes="15 días"
+      />
+    );
+    expect(html).toContain("969717");
+    expect(html).toContain("111111");
+    expect(html).toContain(MSG_CIERRE_BLOQUEA_GESTION);
+    expect(html).not.toContain(">Editar<");
+    expect(html).not.toContain(">Eliminar<");
+    expect(html).not.toContain(">Anular<");
+  });
+
+  it("al anular el cierre, la solicitud vigente vuelve a bloquear solo las prórrogas", () => {
+    const html = render(
+      <NotificacionProrrogaExpedientesCard
+        loading={false}
+        error={null}
+        detalle={{
+          ...detalleMock,
+          plazo_notificacion: {
+            ...detalleMock.plazo_notificacion,
+            cierre_administrativo_vigente: false,
+            prorrogas_suspendidas: true,
+          },
+          edicion: {
+            puede_editar_expediente_prorroga: false,
+            motivos_bloqueo_expediente: [
+              "Las prórrogas están suspendidas mientras la solicitud de inspección esté vigente. Siguen visibles, pero no se pueden editar ni eliminar.",
+            ],
+          },
+          items: [
+            {
+              ...detalleMock.items[0],
+              puede_editar: false,
+              puede_eliminar: false,
+            },
+            {
+              id: 9,
+              numero_expediente: "111111",
+              anio: "2026",
+              fecha_expediente: "2026-06-04",
+              created_at: null,
+              tipo_expediente: "SOLICITUD_INSPECCION",
+              plazo_otorgado: null,
+              puede_editar: true,
+              puede_eliminar: true,
+            },
+          ],
+        }}
+        actuacionId={1}
+        diasRestantes="15 días"
+      />
+    );
+    expect(html).toContain("969717");
+    expect(html).toContain("111111");
+    expect(html).toContain("Las prórrogas están suspendidas");
+    expect(html).not.toContain(MSG_CIERRE_BLOQUEA_GESTION);
+    expect(html).toContain(">Editar<");
+    expect(html).toContain(">Anular<");
+    expect(html).not.toContain(">Eliminar<");
+  });
+});
+
+const cierreMock: ICierreAdministrativo = {
+  id: 1,
+  notificacion_id: 10,
+  motivo: "DOCUMENTACION_PRESENTADA",
+  motivo_etiqueta: "Presenta la documentación",
+  vigente: true,
+  documentacion_presentada: true,
+  created_at: "2026-06-07T12:00:00",
+  created_by_user_id: 4,
+  created_by_username: "qa.local",
+  anulado_at: null,
+  anulado_by_user_id: null,
+  anulado_by_username: null,
+  expediente_id: 88,
+  numero_expediente: "445566",
+  fecha_expediente: "2026-06-02",
+  anio_expediente: "2026",
+  puede_editar: true,
+  puede_anular: true,
+  puede_desvincular_expediente: true,
+};
+
+const cierreCuerpoProps = {
+  cierre: cierreMock,
+  motivo: "DOCUMENTACION_PRESENTADA" as const,
+  numero: "445566",
+  fecha: "2026-06-02",
+  saving: false,
+  onMotivoChange: () => undefined,
+  onNumeroChange: () => undefined,
+  onFechaChange: () => undefined,
+  onEditar: () => undefined,
+  onEliminar: () => undefined,
+  onGuardar: () => undefined,
+  onCancelar: () => undefined,
+};
+
+describe("CierreAdministrativoAcciones", () => {
+  it("usa Editar y Eliminar, y la confirmación conserva el antecedente", () => {
+    const html = render(
+      <CierreAdministrativoAcciones
+        puedeEditar
+        puedeEliminar
+        onEditar={() => undefined}
+        onEliminar={() => undefined}
+      />
+    );
+    expect(html).toContain(">Editar<");
+    expect(html).toContain(">Eliminar<");
+    expect(html).not.toContain("Editar cierre");
+    expect(html).not.toContain("Desvincular expediente");
+    expect(html).not.toContain("Anular cierre");
+    expect(CIERRE_ELIMINAR_CONFIRMACION).toContain("conserva el antecedente");
+    expect(CIERRE_ELIMINAR_CONFIRMACION).toContain("según su plazo");
+    expect(CIERRE_ELIMINAR_CONFIRMACION).toContain("solicitud de inspección vigente");
+    expect(CIERRE_LIBERAR_EXPEDIENTE_CONFIRMACION).toContain("el cierre sigue vigente");
+  });
+});
+
+describe("CierreAdministrativoCuerpo", () => {
+  it("en consulta muestra motivo y expediente una vez, con Editar y Eliminar", () => {
+    const html = render(<CierreAdministrativoCuerpo {...cierreCuerpoProps} editando={false} />);
+    expect(html).toContain("Presenta la documentación");
+    expect(html).toContain("445566/2026");
+    expect(html).toContain("2026-06-07");
+    expect(html).toContain("qa.local");
+    expect(html).toContain(">Editar<");
+    expect(html).toContain(">Eliminar<");
+    expect(html).not.toContain("Motivo del cierre");
+    expect(html).not.toContain(">Guardar<");
+    expect(html).not.toContain(">Cancelar<");
+    expect(html.match(/Presenta la documentación/g)?.length).toBe(1);
+    expect(html.match(/445566/g)?.length).toBe(1);
+  });
+
+  it("en edición reemplaza motivo y expediente y conserva fecha y responsable", () => {
+    const html = render(<CierreAdministrativoCuerpo {...cierreCuerpoProps} editando />);
+    expect(html).toContain("Motivo del cierre");
+    expect(html).toContain("Número de expediente");
+    expect(html).toContain("Fecha de expediente");
+    expect(html).toContain("2026-06-07");
+    expect(html).toContain("qa.local");
+    expect(html).toContain(">Guardar<");
+    expect(html).toContain(">Cancelar<");
+    expect(html).not.toContain(">Editar<");
+    expect(html).not.toContain(">Eliminar<");
+    expect(html).not.toContain("Forma de cierre");
+    expect(html).not.toContain("445566/2026");
+    expect(html).not.toContain(">Motivo<");
   });
 });

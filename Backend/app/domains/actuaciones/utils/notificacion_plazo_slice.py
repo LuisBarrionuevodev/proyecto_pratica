@@ -9,6 +9,9 @@ from app.models import Actuaciones, Notificacion
 from app.domains.actuaciones.presenters.actuacion_presenters import (
     _dias_restantes_desde_vencimiento,
 )
+from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+    notificacion_ids_con_cierre_vigente,
+)
 from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
     notificacion_ids_con_solicitud_vigente,
 )
@@ -94,13 +97,16 @@ def filter_actuaciones_notificacion_por_plazo_slice(
     Una solicitud de inspección vigente saca la notificación de esos slices:
     queda solo en pendiente de reinspección, aunque el vencimiento registrado
     siga en el futuro por una prórroga suspendida.
+
+    Un cierre administrativo vigente la saca de los dos slices y tampoco vuelve
+    a pendiente de reinspección.
     """
     normalized = normalize_plazo_slice_param(plazo_slice)
     if not normalized or not acts:
         return acts
-    suspendidas = notificacion_ids_con_solicitud_vigente(
-        [int(act.notificacion_id) for act in acts if act.notificacion_id is not None]
-    )
+    noti_ids = [int(act.notificacion_id) for act in acts if act.notificacion_id is not None]
+    suspendidas = notificacion_ids_con_solicitud_vigente(noti_ids)
+    suspendidas |= notificacion_ids_con_cierre_vigente(noti_ids)
     venc_map = _build_venc_map_for_acts(acts)
     return [
         act

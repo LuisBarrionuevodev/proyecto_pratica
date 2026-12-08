@@ -14,6 +14,7 @@ import {
   MUTATION_INVALIDATE_REINSPECCION,
   refreshNotificacionesPostProrroga,
   resolveNotificacionMutationInvalidateTabs,
+  slicesTrasMutacionProrroga,
   slicesTrasMutacionSolicitud,
 } from "./utils/refreshNotificacionesPostProrroga";
 
@@ -164,18 +165,24 @@ describe("operativaNotificacionBaseCache", () => {
     expect(loadReinspeccion).toHaveBeenCalledWith(null, { silent: true, forceBaseRefresh: true });
   });
 
-  it("resolveNotificacionMutationInvalidateTabs desde reinspección invalida todo", () => {
+  it("resolveNotificacionMutationInvalidateTabs recarga plazo y reinspección", () => {
     expect(resolveNotificacionMutationInvalidateTabs("vencidas_o_hoy", false)).toEqual(
       MUTATION_INVALIDATE_ALL_OPERATIVE
     );
     expect(resolveNotificacionMutationInvalidateTabs("en_plazo", true)).toEqual(
       MUTATION_INVALIDATE_ALL_OPERATIVE
     );
-    expect(resolveNotificacionMutationInvalidateTabs("en_plazo", false)).toEqual(MUTATION_INVALIDATE_PLAZO);
+    expect(resolveNotificacionMutationInvalidateTabs("en_plazo", false)).toEqual(
+      MUTATION_INVALIDATE_ALL_OPERATIVE
+    );
   });
 
   it("una solicitud recarga Pendiente reinspección además de las bandejas de plazo", () => {
     expect(slicesTrasMutacionSolicitud()).toEqual(MUTATION_INVALIDATE_ALL_OPERATIVE);
+  });
+
+  it("eliminar o editar una prórroga recarga también Pendiente reinspección", () => {
+    expect(slicesTrasMutacionProrroga()).toEqual(MUTATION_INVALIDATE_ALL_OPERATIVE);
   });
 });
 

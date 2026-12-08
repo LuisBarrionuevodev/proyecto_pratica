@@ -744,7 +744,81 @@ def build_seguimiento_notificacion_por_actuacion_id(acts: List[Actuaciones]) -> 
             "inspectores_texto": _inspectores_joined_text_from_orm(visit),
             "faltas_subsanadas": faltas if faltas is not None else None,
         }
+    _aplicar_cierre_administrativo_sin_visita(acts, out)
     return out
+
+
+def _aplicar_cierre_administrativo_sin_visita(
+    acts: List[Actuaciones],
+    out: Dict[int, Dict[str, Any]],
+) -> None:
+    """
+    Superpone el cierre administrativo cuando no hay visita.
+
+    Si hay reinspección vinculada, la visita gana: no se inventa un cierre
+    encima de una inspección que sí ocurrió.
+    """
+    from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+        ETIQUETA_MOTIVO,
+        MOTIVO_DOCUMENTACION,
+    )
+    from app.models import Expediente, NotificacionCierreAdministrativo, User
+
+    pendientes = [
+        act
+        for act in acts
+        if act.notificacion_id is not None
+        and out.get(int(act.id), {}).get("estado") == "SIN_REINSPECCION"
+    ]
+    if not pendientes:
+        return
+    ids = [int(act.notificacion_id) for act in pendientes]
+    cierres = (
+        NotificacionCierreAdministrativo.query.filter(
+            NotificacionCierreAdministrativo.notificacion_id.in_(ids),
+            NotificacionCierreAdministrativo.anulado_at.is_(None),
+        ).all()
+    )
+    if not cierres:
+        return
+    por_noti = {int(cierre.notificacion_id): cierre for cierre in cierres}
+    user_ids = {int(cierre.created_by_user_id) for cierre in cierres}
+    usuarios = {
+        int(user.id): (user.username or "").strip()
+        for user in User.query.filter(User.id.in_(user_ids)).all()
+    }
+    exp_ids = [int(cierre.expediente_id) for cierre in cierres if cierre.expediente_id]
+    expedientes = {}
+    if exp_ids:
+        for ex in Expediente.query.filter(Expediente.id.in_(exp_ids)).all():
+            if ex.deleted_at is None:
+                expedientes[int(ex.id)] = ex
+    for act in pendientes:
+        cierre = por_noti.get(int(act.notificacion_id))
+        if cierre is None:
+            continue
+        ex = expedientes.get(int(cierre.expediente_id)) if cierre.expediente_id else None
+        documentacion = cierre.motivo == MOTIVO_DOCUMENTACION
+        numero = None
+        if ex is not None:
+            numero = f"{ex.numero_expediente}/{ex.anio}" if ex.anio else ex.numero_expediente
+        base = _seguimiento_notificacion_vacio()
+        base.update(
+            {
+                "estado": (
+                    "CIERRE_ADMINISTRATIVO_DOCUMENTACION"
+                    if documentacion
+                    else "CIERRE_ADMINISTRATIVO"
+                ),
+                "motivo_cierre": cierre.motivo,
+                "motivo_cierre_etiqueta": ETIQUETA_MOTIVO.get(cierre.motivo, cierre.motivo),
+                "fecha_cierre": cierre.created_at.date().isoformat() if cierre.created_at else None,
+                "responsable_cierre": usuarios.get(int(cierre.created_by_user_id)) or None,
+                "expediente_cierre": numero,
+                "faltas_subsanadas": None,
+            }
+        )
+        out[int(act.id)] = base
 
 
 def build_posterior_comprobacion_por_actuacion_id(acts: List[Actuaciones]) -> Dict[int, Optional[Actuaciones]]:

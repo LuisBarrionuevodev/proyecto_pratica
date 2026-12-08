@@ -50,6 +50,17 @@ describe("FILTROS-4 Notificaciones Historial paginación UI", () => {
     expect(s.totalPages).toBe(4);
   });
 
+  it("Combinar también con período usa color de tema, no blanco fijo", () => {
+    const s = src();
+    expect(s).toContain("filtroCombinarPeriodoLabelSx");
+    expect(s).toContain("Combinar también con período y filtros");
+    const labelBlock = s.slice(
+      s.indexOf("Combinar también con período y filtros") - 400,
+      s.indexOf("Combinar también con período y filtros")
+    );
+    expect(labelBlock).not.toContain("rgba(255,255,255,0.85)");
+  });
+
   it("en página 4 muestra Mostrando 7 de 37", () => {
     const s = buildClientPaginationSummary({ pageIndex: 3, pageSize: 10, totalRows: 37 });
     expect(s.visibleRows).toBe(7);

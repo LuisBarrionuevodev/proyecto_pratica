@@ -50,6 +50,32 @@ _PHASE1_METHOD_PATH: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
         re.compile(r"^/actuaciones/\d+/notificacion/solicitudes-inspeccion/\d+$"),
     ),
     (
+        "PATCH",
+        re.compile(r"^/actuaciones/\d+/notificacion/expedientes-prorroga/\d+$"),
+    ),
+    (
+        "DELETE",
+        re.compile(r"^/actuaciones/\d+/notificacion/expedientes-prorroga/\d+$"),
+    ),
+    (
+        "POST",
+        re.compile(r"^/actuaciones/\d+/notificacion/cierre-administrativo$"),
+    ),
+    (
+        "PATCH",
+        re.compile(r"^/actuaciones/\d+/notificacion/cierre-administrativo$"),
+    ),
+    (
+        "POST",
+        re.compile(r"^/actuaciones/\d+/notificacion/cierre-administrativo/anular$"),
+    ),
+    (
+        "POST",
+        re.compile(
+            r"^/actuaciones/\d+/notificacion/cierre-administrativo/desvincular-expediente$"
+        ),
+    ),
+    (
         "POST",
         re.compile(
             r"^/actuaciones/\d+/comprobacion/declarar-sin-expediente-envio$"

@@ -79,6 +79,7 @@ import {
   filtroContainerStyles,
   filtroGridStyles,
   filtroItemStyles,
+  filtroCombinarPeriodoLabelSx,
   filtroSectionTitleStyles,
   filtroTitleStyles,
   moduleContentColumnSx,
@@ -182,7 +183,6 @@ import {
 } from "../GestionNotificacion/utils/notificacionEstadoOperativo";
 import { formatEstadoOperativoPoolLabel } from "../../utils/formatEstadoOperativoPoolLabel";
 import { perfLog, perfTimed } from "../../utils/perfLog";
-import { FONT_FAMILY_UI } from "../../theme/typography";
 import {
   buildClientPaginationSummary,
   DEFAULT_BANDEJA_CLIENT_PAGE_SIZE,
@@ -2179,15 +2179,7 @@ const ActasComprobacionPage = () => {
                   combinarConPeriodo: recCombinarConPeriodo,
                 }) && (
                   <FormControlLabel
-                    sx={{
-                      mb: 1.5,
-                      ml: 0,
-                      "& .MuiFormControlLabel-label": {
-                        color: "rgba(255,255,255,0.85)",
-                        fontFamily: FONT_FAMILY_UI,
-                        fontSize: "0.85rem",
-                      },
-                    }}
+                    sx={filtroCombinarPeriodoLabelSx}
                     control={
                       <Switch
                         size="small"

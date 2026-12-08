@@ -15,7 +15,9 @@ export type SeguimientoNotificacionEstado =
   | "SIN_REINSPECCION"
   | "REINSPECCION_REALIZADA_SIN_RESULTADO"
   | "FALTAS_SUBSANADAS"
-  | "FALTAS_NO_SUBSANADAS";
+  | "FALTAS_NO_SUBSANADAS"
+  | "CIERRE_ADMINISTRATIVO"
+  | "CIERRE_ADMINISTRATIVO_DOCUMENTACION";
 
 export interface ISeguimientoNotificacion {
   estado: SeguimientoNotificacionEstado;
@@ -29,6 +31,11 @@ export interface ISeguimientoNotificacion {
   motivos_comprobacion_texto?: string | null;
   inspectores_texto: string | null;
   faltas_subsanadas: boolean | null;
+  motivo_cierre?: string | null;
+  motivo_cierre_etiqueta?: string | null;
+  fecha_cierre?: string | null;
+  responsable_cierre?: string | null;
+  expediente_cierre?: string | null;
 }
 
 export interface IActuacionesPendientesItem extends IActuacionListItem {
@@ -656,12 +663,16 @@ export interface INotificacionPlazoNotificacionResumen {
   fecha_vencimiento: string | null;
   /** True mientras una solicitud vigente suspende la edición de las prórrogas. El vencimiento guardado no cambia. */
   prorrogas_suspendidas?: boolean;
+  /** True mientras un cierre administrativo vigente bloquea editar o anular gestiones anteriores. */
+  cierre_administrativo_vigente?: boolean;
 }
 
 /** Permisos de edición (GET expedientes-prorroga). */
 export interface INotificacionEdicionPermisos {
   puede_editar_expediente_prorroga: boolean;
   puede_eliminar_expediente_prorroga?: boolean;
+  /** True mientras un cierre administrativo vigente bloquea editar o anular gestiones anteriores. */
+  cierre_administrativo_vigente?: boolean;
   /** True si la reinspección por notificación ya fue completada operativamente. */
   notificacion_usada_como_iniciador?: boolean;
   reinspeccion_operativamente_usada?: boolean;
@@ -768,5 +779,95 @@ export async function deleteNotificacionProrrogaExpediente(
     ok: boolean;
     plazo_notificacion: INotificacionPlazoNotificacionResumen;
   }>(`/actuaciones/${actuacionId}/notificacion/expedientes-prorroga/${expedienteId}`);
+  return data;
+}
+
+export type MotivoCierreAdministrativo =
+  | "DOCUMENTACION_PRESENTADA"
+  | "CAMBIO_TITULARIDAD"
+  | "LOCAL_CERRADO_PERMANENTE"
+  | "OTRO";
+
+export const MOTIVOS_CIERRE_ADMINISTRATIVO: {
+  value: MotivoCierreAdministrativo;
+  label: string;
+}[] = [
+  { value: "DOCUMENTACION_PRESENTADA", label: "Presenta la documentación" },
+  { value: "CAMBIO_TITULARIDAD", label: "Cambio de titularidad" },
+  { value: "LOCAL_CERRADO_PERMANENTE", label: "Local cerrado permanente" },
+  { value: "OTRO", label: "Otro" },
+];
+
+export interface ICierreAdministrativo {
+  id: number;
+  notificacion_id: number;
+  motivo: string;
+  motivo_etiqueta: string;
+  vigente: boolean;
+  documentacion_presentada: boolean;
+  created_at: string | null;
+  created_by_user_id: number;
+  created_by_username: string | null;
+  anulado_at: string | null;
+  anulado_by_user_id: number | null;
+  anulado_by_username: string | null;
+  expediente_id: number | null;
+  numero_expediente: string | null;
+  fecha_expediente: string | null;
+  anio_expediente: string | null;
+  puede_editar: boolean;
+  puede_anular: boolean;
+  puede_desvincular_expediente: boolean;
+}
+
+export type ICierreAdministrativoBody = {
+  motivo: MotivoCierreAdministrativo;
+  numero_expediente?: string | null;
+  fecha_expediente?: string | null;
+  quitar_expediente?: boolean;
+};
+
+/** GET cierre administrativo vigente de la notificación. */
+export async function fetchCierreAdministrativo(
+  actuacionId: number
+): Promise<{ cierre: ICierreAdministrativo | null; puede_gestionar: boolean }> {
+  const { data } = await apiClient.get<{
+    cierre: ICierreAdministrativo | null;
+    puede_gestionar: boolean;
+  }>(`/actuaciones/${actuacionId}/notificacion/cierre-administrativo`);
+  return data;
+}
+
+/** POST cierre administrativo. El expediente es opcional. */
+export async function registrarCierreAdministrativo(
+  actuacionId: number,
+  body: ICierreAdministrativoBody
+): Promise<{ ok: boolean; cierre: ICierreAdministrativo }> {
+  const { data } = await apiClient.post<{ ok: boolean; cierre: ICierreAdministrativo }>(
+    `/actuaciones/${actuacionId}/notificacion/cierre-administrativo`,
+    body
+  );
+  return data;
+}
+
+/** PATCH motivo y expediente. El cierre sigue vigente. */
+export async function actualizarCierreAdministrativo(
+  actuacionId: number,
+  body: ICierreAdministrativoBody
+): Promise<{ ok: boolean; cierre: ICierreAdministrativo }> {
+  const { data } = await apiClient.patch<{ ok: boolean; cierre: ICierreAdministrativo }>(
+    `/actuaciones/${actuacionId}/notificacion/cierre-administrativo`,
+    body
+  );
+  return data;
+}
+
+/** Anula el cierre y libera el expediente de cierre. Conserva el antecedente. */
+export async function anularCierreAdministrativo(
+  actuacionId: number
+): Promise<{ ok: boolean; cierre: ICierreAdministrativo }> {
+  const { data } = await apiClient.post<{ ok: boolean; cierre: ICierreAdministrativo }>(
+    `/actuaciones/${actuacionId}/notificacion/cierre-administrativo/anular`
+  );
   return data;
 }

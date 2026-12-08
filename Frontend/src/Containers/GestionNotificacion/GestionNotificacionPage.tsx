@@ -74,6 +74,7 @@ import {
   filtroContainerStyles,
   filtroGridStyles,
   filtroItemStyles,
+  filtroCombinarPeriodoLabelSx,
   filtroSectionTitleStyles,
   filtroTitleStyles,
   moduleContentColumnSx,
@@ -109,6 +110,7 @@ import { mapPendienteReinspeccionNotificacionToGestionRow } from "./mapPendiente
 import {
   NotificacionDetalleDocumentalDialog,
   type NotificacionDetalleModalVariant,
+  type TipoGestionNotificacion,
 } from "./components/NotificacionDetalleDocumentalDialog";
 import { ReinspeccionOperativaAccionCell } from "./components/ReinspeccionOperativaAccionCell";
 import { OperRutaPoolAccionesCell } from "../../components/operRuta/OperRutaPoolAccionesCell";
@@ -540,7 +542,7 @@ const GestionNotificacionPage = () => {
   const [expNumero, setExpNumero] = useState("");
   const [expFecha, setExpFecha] = useState("");
   const [prorrogaDias, setProrrogaDias] = useState("0");
-  const [tipoGestion, setTipoGestion] = useState<"PRORROGA" | "SOLICITUD_INSPECCION">("PRORROGA");
+  const [tipoGestion, setTipoGestion] = useState<TipoGestionNotificacion>("PRORROGA");
   const [persistKey, setPersistKey] = useState<GestionPersistKey | null>(null);
   const mutationSeqRef = useRef(0);
   const selectedRef = useRef<IActuacionesPendientesItem | null>(null);
@@ -1156,7 +1158,7 @@ const GestionNotificacionPage = () => {
   ]);
 
   const handleExpedienteMutacionExitosa = useCallback(
-    (mensaje: string, alcance?: { solicitud: boolean }) => {
+    (mensaje: string, alcance?: { solicitud?: boolean; cierre?: boolean }) => {
       const actuacionId = selectedRef.current?.id ?? null;
       const seq = mutationSeqRef.current;
       perfLog("notificaciones.modal.mutacion.refetch", { mensaje, slice: plazoSlice });
@@ -1168,7 +1170,7 @@ const GestionNotificacionPage = () => {
       ) {
         dismissModal();
       }
-      if (alcance?.solicitud) {
+      if (alcance?.solicitud || alcance?.cierre) {
         reconcileTrasSolicitud();
       } else {
         reconcileBandejasSilent();
@@ -1824,15 +1826,7 @@ const GestionNotificacionPage = () => {
               combinarConPeriodo: histCombinarConPeriodo,
             }) && (
               <FormControlLabel
-                sx={{
-                  mb: 1.5,
-                  ml: 0,
-                  "& .MuiFormControlLabel-label": {
-                    color: "rgba(255,255,255,0.85)",
-                    fontFamily: FONT_FAMILY_UI,
-                    fontSize: "0.85rem",
-                  },
-                }}
+                sx={filtroCombinarPeriodoLabelSx}
                 control={
                   <Switch
                     size="small"

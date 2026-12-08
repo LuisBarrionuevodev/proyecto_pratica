@@ -12,6 +12,8 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError, OperationalError
+
 from app.database import db
 from app.domains.actuaciones.queries.expediente_vigente import expedientes_vigentes
 from app.domains.actuaciones.services.notificacion_iniciador_service import (
@@ -136,7 +138,7 @@ def asegurar_iniciador_solicitud(
     """
     if not actuacion.domicilio_id or notificacion.id is None or actuacion.id is None:
         raise ValueError("La notificación no tiene domicilio para planificar la visita.")
-    return materializar_iniciador_reinspeccion_notificacion(
+    iniciador, modo = materializar_iniciador_reinspeccion_notificacion(
         notificacion_id=int(notificacion.id),
         actuacion_id=int(actuacion.id),
         domicilio_origen_id=int(actuacion.domicilio_id),
@@ -144,6 +146,11 @@ def asegurar_iniciador_solicitud(
         actor_user_id=int(actor_user_id),
         observaciones=_OBS_INICIADOR,
     )
+    if iniciador is None or modo == "omitido":
+        raise RuntimeError(
+            "No se puede solicitar una inspección mientras el cierre administrativo esté vigente."
+        )
+    return iniciador, modo
 
 
 def motivo_bloqueo_anulacion(iniciador: IniciadorRuta | None) -> str | None:
@@ -265,6 +272,21 @@ def _solicitud_vigente_de_notificacion(notificacion_id: int) -> Expediente | Non
     )
 
 
+def _flush_numero_anio_unico() -> None:
+    """Si dos altas usan el mismo número y año a la vez, queda una sola fila activa."""
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        raise RuntimeError("Ese expediente ya existe") from None
+    except OperationalError as exc:
+        codigo = exc.orig.args[0] if getattr(exc, "orig", None) is not None else None
+        if codigo != 1213:
+            raise
+        db.session.rollback()
+        raise RuntimeError("Ese expediente ya existe") from None
+
+
 def registrar_solicitud_inspeccion(
     actuacion: Actuaciones,
     numero: str,
@@ -294,6 +316,14 @@ def registrar_solicitud_inspeccion(
         raise ValueError("La actuación no tiene notificación para solicitar la inspección")
 
     noti = _lock_notificacion(int(actuacion.notificacion_id))
+    from app.domains.actuaciones.services.notificacion_cierre_administrativo_service import (
+        _cierre_vigente_candado,
+    )
+    from app.domains.actuaciones.utils.cierre_administrativo_sql import MSG_SOLICITUD_CON_CIERRE
+
+    if _cierre_vigente_candado(int(noti.id)) is not None:
+        db.session.rollback()
+        raise RuntimeError(MSG_SOLICITUD_CON_CIERRE)
     vencimiento_antes = noti.fecha_vencimiento
     prorroga_antes = noti.prorroga_dias
 
@@ -317,7 +347,7 @@ def registrar_solicitud_inspeccion(
         prorroga_dias_otorgados=None,
     )
     db.session.add(ex)
-    db.session.flush()
+    _flush_numero_anio_unico()
     asegurar_iniciador_solicitud(
         actuacion=actuacion,
         notificacion=noti,
@@ -366,7 +396,7 @@ def actualizar_solicitud_inspeccion(
     Errores:
         PermissionError: rol no habilitado.
         LookupError: actuación o solicitud inexistente.
-        ValueError: número inválido.
+        ValueError: número inválido, o hay un cierre administrativo vigente.
         RuntimeError: número y año ya usados, o la solicitud está en pool o ruta.
     """
     exigir_rol_gestion_solicitud()
@@ -374,6 +404,14 @@ def actualizar_solicitud_inspeccion(
     if act is None or act.notificacion_id is None:
         raise LookupError("Actuación no encontrada")
     noti = _lock_notificacion(int(act.notificacion_id))
+    from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+        MSG_GESTION_CON_CIERRE,
+        hay_cierre_administrativo_vigente,
+    )
+
+    if hay_cierre_administrativo_vigente(int(noti.id)):
+        db.session.rollback()
+        raise ValueError(MSG_GESTION_CON_CIERRE)
     ex = _solicitud_vigente(int(noti.id), int(expediente_id))
     bloqueo = motivo_bloqueo_anulacion(_iniciador_bloqueante(int(noti.id)))
     if bloqueo:
@@ -398,7 +436,7 @@ def actualizar_solicitud_inspeccion(
     ex.fecha_expediente = fecha_expediente
     ex.anio = anio_str
     db.session.add(ex)
-    db.session.flush()
+    _flush_numero_anio_unico()
     if noti.fecha_vencimiento != vencimiento_antes:
         raise RuntimeError("Editar la solicitud no puede modificar el vencimiento")
     db.session.commit()
@@ -487,6 +525,7 @@ def anular_solicitud_inspeccion(actuacion_id: int, expediente_id: int) -> dict[s
     Errores:
         PermissionError: rol no habilitado.
         LookupError: no existe la solicitud.
+        ValueError: hay un cierre administrativo vigente.
         RuntimeError: está en pool o en ruta.
     """
     actor_id = exigir_rol_gestion_solicitud()
@@ -494,6 +533,14 @@ def anular_solicitud_inspeccion(actuacion_id: int, expediente_id: int) -> dict[s
     if act is None or act.notificacion_id is None:
         raise LookupError("Actuación no encontrada")
     noti = _lock_notificacion(int(act.notificacion_id))
+    from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+        MSG_GESTION_CON_CIERRE,
+        hay_cierre_administrativo_vigente,
+    )
+
+    if hay_cierre_administrativo_vigente(int(noti.id)):
+        db.session.rollback()
+        raise ValueError(MSG_GESTION_CON_CIERRE)
     ex = _solicitud_vigente(int(noti.id), int(expediente_id))
     iniciador = _iniciador_bloqueante(int(noti.id))
     bloqueo = motivo_bloqueo_anulacion(iniciador)
@@ -551,6 +598,25 @@ def serializar_solicitud(ex: Expediente, *, notificacion_id: int) -> dict[str, A
     Retorno:
         dict con tipo visible, permisos de edición y de anulación.
     """
+    from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+        MSG_GESTION_CON_CIERRE,
+        hay_cierre_administrativo_vigente,
+    )
+
+    if hay_cierre_administrativo_vigente(int(notificacion_id)):
+        return {
+            "id": ex.id,
+            "numero_expediente": ex.numero_expediente,
+            "anio": ex.anio,
+            "fecha_expediente": ex.fecha_expediente.isoformat() if ex.fecha_expediente else None,
+            "created_at": ex.created_at.isoformat() if ex.created_at else None,
+            "tipo_expediente": ex.tipo_expediente,
+            "plazo_otorgado": None,
+            "puede_editar": False,
+            "puede_eliminar": False,
+            "es_ultimo_expediente_activo": False,
+            "motivo_bloqueo": MSG_GESTION_CON_CIERRE,
+        }
     puede = puede_gestionar_solicitud()
     iniciador = _iniciador_bloqueante(int(notificacion_id))
     bloqueo_anular = motivo_bloqueo_anulacion(iniciador)

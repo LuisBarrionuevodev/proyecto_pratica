@@ -213,6 +213,33 @@ def list_ruta_pool_dia(
     return items, total
 
 
+def _lock_iniciador_para_pool(iniciador_ruta_id: int) -> None:
+    """
+    Reserva el iniciador antes de insertarlo en el pool.
+
+    El cierre administrativo toma el mismo candado. Si ese cierre ya lo dejó
+    en CERRADO, esta espera ve el estado nuevo y la validación lo rechaza.
+
+    Parámetros:
+        iniciador_ruta_id: iniciador que se quiere agregar al pool.
+
+    Retorno:
+        None.
+
+    Errores:
+        LookupError: el iniciador no existe.
+    """
+    row = (
+        db.session.query(IniciadorRuta)
+        .filter(IniciadorRuta.id == int(iniciador_ruta_id))
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        raise LookupError("Iniciador no encontrado")
+
+
 def create_ruta_pool_dia_entry(
     *,
     fecha,
@@ -241,6 +268,7 @@ def create_ruta_pool_dia_entry(
         LookupError, RuntimeError.
     """
     if ruta_trabajo_id is None:
+        _lock_iniciador_para_pool(int(iniciador_ruta_id))
         iniciador = (
             IniciadorRuta.query.options(
                 joinedload(IniciadorRuta.domicilio).joinedload(Domicilio.rubro),
@@ -322,6 +350,7 @@ def ensure_pool_en_pool_para_ruta(
     if not ruta:
         raise LookupError("Ruta de trabajo no encontrada")
 
+    _lock_iniciador_para_pool(int(iniciador_ruta_id))
     iniciador = (
         IniciadorRuta.query.options(
             joinedload(IniciadorRuta.domicilio).joinedload(Domicilio.rubro),

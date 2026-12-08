@@ -4,6 +4,8 @@ import logging
 from datetime import date
 from typing import Any, Dict, Tuple
 
+from sqlalchemy.exc import IntegrityError, OperationalError
+
 from app.database import db
 from app.domains.actuaciones.queries.expediente_vigente import expedientes_vigentes
 from app.domains.actuaciones.services.expediente_reactivacion_service import (
@@ -22,6 +24,21 @@ from app.domains.actuaciones.services.notificacion_iniciador_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _flush_numero_anio_unico() -> None:
+    """Si dos altas usan el mismo número y año a la vez, queda una sola fila activa."""
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        raise RuntimeError("Ese expediente ya existe") from None
+    except OperationalError as exc:
+        codigo = exc.orig.args[0] if getattr(exc, "orig", None) is not None else None
+        if codigo != 1213:
+            raise
+        db.session.rollback()
+        raise RuntimeError("Ese expediente ya existe") from None
 
 # Actuación con notificación y comprobación: el cliente debe enviar ``source_type`` en el payload
 # de ``complete_expediente_from_actuacion`` (ver PR2).
@@ -197,6 +214,7 @@ def complete_expediente_from_actuacion(
                 anio_str=anio_str,
             )
             db.session.add(reactivable)
+            _flush_numero_anio_unico()
             ex = reactivable
         else:
             dup = (
@@ -218,6 +236,7 @@ def complete_expediente_from_actuacion(
                 prorroga_dias_otorgados=None,
             )
             db.session.add(ex)
+            _flush_numero_anio_unico()
     else:
         from app.domains.actuaciones.utils.solicitud_inspeccion_sql import (
             MSG_PRORROGAS_SUSPENDIDAS,
@@ -226,6 +245,13 @@ def complete_expediente_from_actuacion(
 
         if act.notificacion_id is not None and hay_solicitud_inspeccion_vigente(int(act.notificacion_id)):
             raise ValueError(MSG_PRORROGAS_SUSPENDIDAS)
+        from app.domains.actuaciones.utils.cierre_administrativo_sql import (
+            MSG_PRORROGA_CON_CIERRE,
+            hay_cierre_administrativo_vigente,
+        )
+
+        if act.notificacion_id is not None and hay_cierre_administrativo_vigente(int(act.notificacion_id)):
+            raise ValueError(MSG_PRORROGA_CON_CIERRE)
         prorroga_dias = _parse_prorroga_payload(data)
         logger.info(
             "complete_expediente_prorroga actuacion_id=%s payload_fecha_expediente=%s plazo_otorgado=%s",
@@ -261,7 +287,7 @@ def complete_expediente_from_actuacion(
                 prorroga_dias_otorgados=prorroga_dias,
             )
             db.session.add(reactivable_n)
-            db.session.flush()
+            _flush_numero_anio_unico()
             recalcular_vencimiento_notificacion_desde_expedientes(noti)
             ex = reactivable_n
         else:
@@ -284,7 +310,7 @@ def complete_expediente_from_actuacion(
                 prorroga_dias_otorgados=prorroga_dias,
             )
             db.session.add(ex)
-            db.session.flush()
+            _flush_numero_anio_unico()
             recalcular_vencimiento_notificacion_desde_expedientes(noti)
 
         logger.info(
