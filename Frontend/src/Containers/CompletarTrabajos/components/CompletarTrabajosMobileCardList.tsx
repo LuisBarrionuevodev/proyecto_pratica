@@ -13,6 +13,7 @@ import {
   completarTrabajoTitularLinea,
 } from "../utils/completarTrabajosListDisplay";
 import {
+  completarTrabajoAccionListaLabel,
   lineasEvidenciasPendientes,
   mediaResumenFromRow,
   rowTieneEvidenciasPendientes,
@@ -126,7 +127,7 @@ export function CompletarTrabajosMobileCardList({
               onClick={() => onOpenCompletarModal(row)}
               startIcon={<AssignmentTurnedInIcon />}
             >
-              {evidenciasPendientes ? "SUBIR FOTOS" : "Completar"}
+              {completarTrabajoAccionListaLabel(row)}
             </AppButton>
           </Box>
         );

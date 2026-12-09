@@ -1,5 +1,8 @@
 import type { ICompletarTrabajoDetalleResponse } from "../../../api/completarTrabajoApi";
-import { COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE } from "./completarTrabajoSoloEvidenciasMediaUpload";
+import {
+  COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE,
+  COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE,
+} from "./completarTrabajoSoloEvidenciasMediaUpload";
 import { isLocalCompletarTrabajoMediaQueueFinished } from "./completarTrabajoEvidenciasConfirm";
 import { waitForCompletarTrabajoEvidenciasBackendSync } from "./completarTrabajoMediaPostUploadSync";
 import type { CompletarTrabajoSoloEvidenciasMediaUploadDeps } from "./completarTrabajoSoloEvidenciasMediaUpload";
@@ -7,7 +10,10 @@ import { runCompletarTrabajoSoloEvidenciasMediaUpload } from "./completarTrabajo
 import { countUploadableQueueItems } from "../../../features/media/utils/actuacionManualMediaSave";
 import type { ManualMediaSaveResult } from "../../../features/media/utils/actuacionManualMediaSave";
 
-export { COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE };
+export {
+  COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE,
+  COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE,
+};
 
 export type CompletarTrabajoRecoveredUploadSuccessActions = {
   clearTransientErrors: () => void;

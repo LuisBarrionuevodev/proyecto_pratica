@@ -14,7 +14,18 @@ export type CompletarTrabajoRecoveryStatus =
   | "desconocido";
 
 /**
- * Clasifica el estado real del rutaItem tras un error de red (MEDIA.2D).
+ * Pendiente compartido abierto: no se cierra por READY ni por cero PENDING (opción S).
+ */
+export function completarTrabajoPendienteCompartidoAbierto(
+  det: ICompletarTrabajoDetalleResponse
+): boolean {
+  if (det.row.trabajo_guardado_evidencias_pendientes === true) return true;
+  if (det.row.media_resumen?.tiene_evidencias_pendientes === true) return true;
+  return false;
+}
+
+/**
+ * Clasifica el estado real del rutaItem tras un error de red (MEDIA.2D / opción S).
  */
 export function classifyCompletarTrabajoDetalle(
   det: ICompletarTrabajoDetalleResponse
@@ -25,8 +36,7 @@ export function classifyCompletarTrabajoDetalle(
 
   const resumen = det.row.media_resumen;
   const totalPend = resumen?.evidencias_pendientes_total ?? 0;
-  /** Solo conteos reales; flags de UI pueden quedar stale un instante tras READY. */
-  const pendientes = totalPend > 0;
+  const pendientes = completarTrabajoPendienteCompartidoAbierto(det) || totalPend > 0;
 
   if (guardadoConFotos) {
     return pendientes ? "guardado_fotos_pendientes" : "completo";

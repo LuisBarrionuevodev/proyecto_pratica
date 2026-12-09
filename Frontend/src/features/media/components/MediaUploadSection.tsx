@@ -1,5 +1,5 @@
 import { memo, useRef } from "react";
-import { Box, Stack, Typography } from "@mui/material";
+import { Box, LinearProgress, Stack, Typography } from "@mui/material";
 import { AppButton } from "../../../ui";
 import { GLASS_COLORS } from "../../../styles/GlassStyles";
 import {
@@ -29,6 +29,10 @@ type Props = {
   /** Etiqueta de cola local (Inspector: “fotos” en lugar de “evidencias”). */
   pendingQueueTitle?: string;
   pendingPhaseLabel?: string;
+  /** Consulta de miniaturas READY; no tratar vacío como listo mientras carga o hay error. */
+  readyGalleryStatus?: "loading" | "error" | "ready";
+  /** Completar trabajo: distinguir fotos ya guardadas de las que hay que volver a elegir. */
+  showSavedPhotosHints?: boolean;
 };
 
 const noopOpenById = (_archivoId: number) => undefined;
@@ -45,6 +49,8 @@ function MediaUploadSectionInner({
   embedded = false,
   pendingQueueTitle = "Fotos pendientes de carga",
   pendingPhaseLabel = "Pendiente de carga",
+  readyGalleryStatus,
+  showSavedPhotosHints = false,
 }: Props) {
   const openReadyById = noopOpenById;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -82,13 +88,38 @@ function MediaUploadSectionInner({
           </Typography>
         </Stack>
       ) : null}
-      {readyServerItems.length > 0 ? (
-        <MediaGalleryServerThumbnails
-          items={readyServerItems}
-          deletingId={null}
-          readOnly
-          onOpenById={openReadyById}
-        />
+      {readyGalleryStatus === "loading" ? (
+        <Box sx={{ mb: 1 }}>
+          <LinearProgress sx={{ borderRadius: 1, mb: 0.75 }} />
+          <Typography variant="caption" sx={{ color: GLASS_COLORS.textMuted }}>
+            Cargando fotos ya guardadas…
+          </Typography>
+        </Box>
+      ) : null}
+      {readyGalleryStatus === "error" ? (
+        <Typography variant="caption" sx={{ color: GLASS_COLORS.textMuted, display: "block", mb: 1 }}>
+          No se muestran las fotos guardadas de esta categoría hasta que se pueda volver a consultar.
+        </Typography>
+      ) : null}
+      {readyGalleryStatus !== "loading" && readyGalleryStatus !== "error" && readyServerItems.length > 0 ? (
+        <Box sx={{ mb: 0.5 }}>
+          {showSavedPhotosHints ? (
+            <Typography variant="caption" sx={{ color: GLASS_COLORS.textSecondary, display: "block", mb: 0.5 }}>
+              Fotos ya guardadas. No hace falta volver a seleccionarlas.
+            </Typography>
+          ) : null}
+          <MediaGalleryServerThumbnails
+            items={readyServerItems}
+            deletingId={null}
+            readOnly
+            onOpenById={openReadyById}
+          />
+        </Box>
+      ) : null}
+      {showSavedPhotosHints && readyGalleryStatus === "ready" && readyServerItems.length === 0 ? (
+        <Typography variant="caption" sx={{ color: GLASS_COLORS.textMuted, display: "block", mb: 1 }}>
+          Todavía no hay fotos guardadas en esta categoría.
+        </Typography>
       ) : null}
       <Stack spacing={1}>
         <input

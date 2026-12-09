@@ -37,7 +37,7 @@ describe("completarTrabajoRecoveredUploadFinal", () => {
     expect(order).toEqual(["errors", "upload", "refresh", "toast", "list", "close", "invalidate"]);
   });
 
-  it("cola 3/3 READY sin uploadable → confirm success", async () => {
+  it("opción S: cola READY con pendiente compartido abierto no cierra el trabajo", async () => {
     const items = [queued("ready", 1), queued("ready", 2), queued("ready", 3)];
     const clear = vi.fn();
     const result = await confirmCompletarTrabajoEvidenciasDefinitiveSuccess({
@@ -51,12 +51,12 @@ describe("completarTrabajoRecoveredUploadFinal", () => {
         ui_policy: { solo_evidencias_pendientes: true, cierre_alfanumerico_readonly: true },
         row: {
           trabajo_guardado_evidencias_pendientes: true,
-          media_resumen: { tiene_evidencias_pendientes: false, evidencias_pendientes_total: 0 },
+          media_resumen: { tiene_evidencias_pendientes: true, evidencias_pendientes_total: 0 },
         },
       }),
     });
-    expect(result.outcome).toBe("success");
-    expect(clear).toHaveBeenCalled();
+    expect(result.outcome).toBe("partial");
+    expect(clear).not.toHaveBeenCalled();
   });
 
   it("runCompletarTrabajoSoloEvidenciasFlow sin uploadable delega a confirm", async () => {

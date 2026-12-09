@@ -54,6 +54,40 @@ describe("HOTFIX MEDIA.1A.1", () => {
     expect(html).toContain(MEDIA_CATEGORY_HINTS.FOTO_ACTA);
   });
 
+  it("MEDIA-PENDIENTES.1: no trata galería vacía como listo mientras carga", () => {
+    const html = renderToStaticMarkup(
+      <ThemeProvider theme={theme}>
+        <MediaUploadSection
+          categoria="FOTO_ACTA"
+          items={[]}
+          onAddFiles={() => undefined}
+          onRemove={() => undefined}
+          readyGalleryStatus="loading"
+          showSavedPhotosHints
+        />
+      </ThemeProvider>
+    );
+    expect(html).toContain("Cargando fotos ya guardadas");
+    expect(html).not.toContain("Todavía no hay fotos guardadas en esta categoría.");
+  });
+
+  it("MEDIA-PENDIENTES.1: vacío solo cuando la consulta READY terminó", () => {
+    const html = renderToStaticMarkup(
+      <ThemeProvider theme={theme}>
+        <MediaUploadSection
+          categoria="FOTO_ACTA"
+          items={[]}
+          onAddFiles={() => undefined}
+          onRemove={() => undefined}
+          readyGalleryStatus="ready"
+          showSavedPhotosHints
+        />
+      </ThemeProvider>
+    );
+    expect(html).toContain("Todavía no hay fotos guardadas en esta categoría.");
+    expect(html).not.toContain("Cargando fotos ya guardadas");
+  });
+
   it("upload-intent sin tipo_documento", async () => {
     class MockXHR {
       upload = { onprogress: null as ((ev: ProgressEvent) => void) | null };

@@ -28,6 +28,11 @@ export function rowTieneEvidenciasPendientes(row: ICompletarTrabajoPendienteRow)
   return Boolean(resumen?.tiene_evidencias_pendientes);
 }
 
+/** Botón de la lista Completar: el cierre alfanumérico ya está y solo faltan fotos. */
+export function completarTrabajoAccionListaLabel(row: ICompletarTrabajoPendienteRow): string {
+  return rowTieneEvidenciasPendientes(row) ? "Subir fotos" : "Completar";
+}
+
 export function lineasEvidenciasPendientes(resumen: MediaResumenRow | null): string[] {
   if (!resumen) return [];
   const lines: string[] = [];

@@ -74,17 +74,17 @@ describe("classifyCompletarTrabajoDetalle", () => {
     expect(status).toBe("completo");
   });
 
-  it("marca completo si total pendiente es 0 aunque quede flag guardado obsoleto", () => {
+  it("opción S: flag abierto con cero PENDING sigue pendiente compartido", () => {
     const status = classifyCompletarTrabajoDetalle(
       detalle({
         ui_policy: { solo_evidencias_pendientes: true, cierre_alfanumerico_readonly: true },
         row: {
           trabajo_guardado_evidencias_pendientes: true,
-          media_resumen: { tiene_evidencias_pendientes: false, evidencias_pendientes_total: 0 },
+          media_resumen: { tiene_evidencias_pendientes: true, evidencias_pendientes_total: 0 },
         },
       })
     );
-    expect(status).toBe("completo");
+    expect(status).toBe("guardado_fotos_pendientes");
   });
 
   it("marca guardado_fotos_pendientes cuando faltan evidencias", () => {

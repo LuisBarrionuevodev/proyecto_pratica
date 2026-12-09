@@ -406,6 +406,24 @@ describe("CompletarTrabajoModal", () => {
     );
   });
 
+  it("opción S: no cierra el pendiente compartido por sync de READY", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const src = readFileSync(join(here, "CompletarTrabajoModal.tsx"), "utf8");
+    expect(src).toContain("COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE");
+    expect(src).toContain("completarTrabajoPendienteCompartidoAbierto");
+    expect(src).toContain("notifyMediaUploadSessionSettled");
+  });
+
+  it("MEDIA-PENDIENTES.1: Finalizar por ahora notifica banner y no promete segundo plano", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const src = readFileSync(join(here, "CompletarTrabajoModal.tsx"), "utf8");
+    expect(src).toContain("notifyMediaUploadSessionSettled");
+    expect(src).toContain("Mis actuaciones → Cargar más fotos");
+    expect(src).toContain("dejará de aparecer como pendiente de fotos");
+    expect(src).toContain("readyGalleryStatus");
+    expect(src).toContain("Cargando fotos ya guardadas");
+  });
+
   it("MEDIA.1B: tres galerías de carga sin selector de tipo", () => {
     const html = render(
       <CompletarTrabajoModal
@@ -434,7 +452,9 @@ describe("CompletarTrabajoModal", () => {
     expect(src).toContain("uploadExitConfirmOpen");
     expect(src).toContain("Continuar subiendo");
     expect(src).toContain("Salir y pausar subida");
+    expect(src).toContain("La subida no continúa en segundo plano");
     expect(src).toContain("mediaQueues.pauseActiveUpload");
+    expect(src).not.toContain("Podés seguir la subida en segundo plano");
     expect(src).toMatch(/onClose=\{handleDialogClose\}/);
     expect(src).toMatch(/onCloseButtonClick=\{handleClose\}/);
     expect(src).not.toMatch(/handleClose[\s\S]{0,80}if\s*\(\s*saving\s*\)\s*return/);

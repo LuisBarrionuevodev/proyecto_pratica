@@ -13,8 +13,8 @@ export function InspectorFotosPendientesBanner() {
   }
   const message =
     count === 1
-      ? "Te faltan subir fotos por una falla de conexión."
-      : `Te faltan subir fotos en ${count} trabajos.`;
+      ? "Hay un trabajo con fotos pendientes."
+      : `Hay ${count} trabajos con fotos pendientes.`;
 
   return (
     <Box sx={{ px: { xs: 1, md: 2 }, pt: 1, flexShrink: 0 }}>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ICompletarTrabajoPendienteRow } from "../../../api/completarTrabajoApi";
 import {
+  completarTrabajoAccionListaLabel,
   lineasEvidenciasPendientes,
   rowTieneEvidenciasPendientes,
 } from "./completarTrabajoMediaPendingDisplay";
@@ -20,5 +21,10 @@ describe("completarTrabajoMediaPendingDisplay", () => {
     expect(rowTieneEvidenciasPendientes(row)).toBe(true);
     const lines = lineasEvidenciasPendientes(row.media_resumen ?? null);
     expect(lines[0]).toContain("Actas: 3 / 10");
+    expect(completarTrabajoAccionListaLabel(row)).toBe("Subir fotos");
+  });
+
+  it("lista Completar usa Completar si el trabajo no está en solo fotos", () => {
+    expect(completarTrabajoAccionListaLabel(baseRow)).toBe("Completar");
   });
 });

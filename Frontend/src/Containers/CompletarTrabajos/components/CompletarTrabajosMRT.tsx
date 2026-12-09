@@ -22,6 +22,10 @@ import {
   completarTrabajoInspectoresNombres,
   completarTrabajoOrigenTipoSegments,
 } from "../utils/completarTrabajosListDisplay";
+import {
+  completarTrabajoAccionListaLabel,
+  rowTieneEvidenciasPendientes,
+} from "../utils/completarTrabajoMediaPendingDisplay";
 import { DataTableMrtShell } from "../../../components/dataTable/DataTableMrtShell";
 import { GLASS_COLORS } from "../../../styles/GlassStyles";
 import { FONT_FAMILY_UI } from "../../../theme/typography";
@@ -147,9 +151,26 @@ export function CompletarTrabajosMRT({
         size: 108,
         grow: false,
         Cell: ({ row }) => (
-          <Typography sx={{ fontFamily: FONT_FAMILY_UI, fontSize: "0.8125rem", color: GLASS_COLORS.textPrimary }}>
-            {completarTrabajoEstadoLabel(row.original)}
-          </Typography>
+          <Box>
+            <Typography sx={{ fontFamily: FONT_FAMILY_UI, fontSize: "0.8125rem", color: GLASS_COLORS.textPrimary }}>
+              {completarTrabajoEstadoLabel(row.original)}
+            </Typography>
+            {rowTieneEvidenciasPendientes(row.original) ? (
+              <Typography
+                sx={{
+                  fontFamily: FONT_FAMILY_UI,
+                  fontSize: "0.6875rem",
+                  fontWeight: 700,
+                  letterSpacing: "0.04em",
+                  textTransform: "uppercase",
+                  color: GLASS_COLORS.primary,
+                  mt: 0.25,
+                }}
+              >
+                Fotos pendientes
+              </Typography>
+            ) : null}
+          </Box>
         ),
       },
       {
@@ -165,7 +186,7 @@ export function CompletarTrabajosMRT({
             disabled={loading}
             onClick={() => onOpenCompletarModal(row.original)}
           >
-            Completar
+            {completarTrabajoAccionListaLabel(row.original)}
           </AppButton>
         ),
       },
@@ -225,7 +246,8 @@ export function CompletarTrabajosMRT({
             display: "block",
           }}
         >
-          Usá el botón Completar para abrir el formulario. Sin contraproducencia = visita realizada.
+          Completar abre el formulario. Subir fotos es para un trabajo ya guardado con carga incompleta.
+          OT y domicilio identifican el trabajo. Sin contraproducencia = visita realizada.
         </Typography>
       }
     >

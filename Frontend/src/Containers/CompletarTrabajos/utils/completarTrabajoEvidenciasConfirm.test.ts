@@ -41,6 +41,18 @@ describe("completarTrabajoEvidenciasConfirm", () => {
     expect(result).toEqual({ status: "error" });
   });
 
+  it("opción S: flag abierto y cero PENDING no es completo", () => {
+    expect(
+      detalleConfirmaCompletarTrabajoSinEvidenciasPendientes({
+        ui_policy: { solo_evidencias_pendientes: true, cierre_alfanumerico_readonly: true },
+        row: {
+          trabajo_guardado_evidencias_pendientes: true,
+          media_resumen: { tiene_evidencias_pendientes: true, evidencias_pendientes_total: 0 },
+        },
+      } as never)
+    ).toBe(false);
+  });
+
   it("FINALIZADO sincronizado sin pendientes → completo", async () => {
     const result = await fetchDetalleConfirmaSinEvidenciasPendientesDetailed(2, async () => ({
       ui_policy: {
@@ -64,6 +76,6 @@ describe("completarTrabajoEvidenciasConfirm", () => {
       true
     );
     expect(isLocalCompletarTrabajoMediaQueueFinished([item("error", null)])).toBe(false);
-    expect(isLocalCompletarTrabajoMediaQueueFinished([item("error", 9)])).toBe(true);
+    expect(isLocalCompletarTrabajoMediaQueueFinished([item("error", 9)])).toBe(false);
   });
 });

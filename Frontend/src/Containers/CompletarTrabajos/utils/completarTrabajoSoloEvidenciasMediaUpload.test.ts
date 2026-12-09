@@ -96,15 +96,19 @@ describe("completarTrabajoSoloEvidenciasMediaUpload", () => {
     expect(result.outcome).toBe("success");
   });
 
-  it("MEDIA-FINAL.4: primera consulta pendiente y segunda completa → success sin segundo clic", async () => {
+  it("opción S: READY local con pendiente compartido abierto no cierra", async () => {
     let items: MediaQueuedFile[] = [queued("pending", null)];
     const uploadAll = vi.fn(async () => {
       items = [queued("ready", 11)];
     });
-    const fetchDetalle = vi
-      .fn()
-      .mockResolvedValueOnce(detallePendiente)
-      .mockResolvedValueOnce(detalleCompleto);
+    const detalleFlagAbiertoSinPending = {
+      ui_policy: { solo_evidencias_pendientes: true, cierre_alfanumerico_readonly: true },
+      row: {
+        trabajo_guardado_evidencias_pendientes: true,
+        media_resumen: { tiene_evidencias_pendientes: true, evidencias_pendientes_total: 0 },
+      },
+    };
+    const fetchDetalle = vi.fn().mockResolvedValue(detalleFlagAbiertoSinPending);
 
     const result = await runCompletarTrabajoSoloEvidenciasMediaUpload({
       rutaItemId: 10,
@@ -133,14 +137,14 @@ describe("completarTrabajoSoloEvidenciasMediaUpload", () => {
       }),
       fetchDetalleForConfirm: fetchDetalle,
       evidenciasSyncOptions: {
-        maxAttempts: 3,
+        maxAttempts: 2,
         delayMs: 0,
         sleep: vi.fn().mockResolvedValue(undefined),
       },
     });
 
-    expect(result.outcome).toBe("success");
-    expect(fetchDetalle.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(result.outcome).toBe("partial");
+    expect(shouldCloseCompletarTrabajoAfterSoloEvidenciasUpload(result.outcome)).toBe(false);
   });
 
   it("backend con pendientes → partial y no cierra", async () => {

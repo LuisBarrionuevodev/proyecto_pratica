@@ -74,7 +74,10 @@ import {
   runCompletarTrabajoFinalizeFlow,
   type CompletarTrabajoFinalizeFlowOutcome,
 } from "../utils/completarTrabajoFinalizeFlow";
-import { tryRecoverCompletarTrabajoTrasErrorRed } from "../utils/completarTrabajoPostErrorRecovery";
+import {
+  completarTrabajoPendienteCompartidoAbierto,
+  tryRecoverCompletarTrabajoTrasErrorRed,
+} from "../utils/completarTrabajoPostErrorRecovery";
 import { newCompletarTrabajoCierreIdempotencyKey } from "../utils/completarTrabajoCierreIdempotency";
 import type { MediaQuotaAddResult } from "../utils/completarTrabajoMediaQuota";
 import { emitGestionNotificacionReinspeccionRefresh } from "../../GestionNotificacion/gestionNotificacionReinspeccionRefresh";
@@ -156,8 +159,10 @@ import { useScrollMediaUploadPanelOnUploadStart } from "../../../features/media/
 import { scheduleScrollMediaUploadPanelIntoView } from "../../../features/media/utils/scrollMediaUploadPanelIntoView";
 import { shouldCloseCompletarTrabajoAfterSoloEvidenciasUpload } from "../utils/completarTrabajoSoloEvidenciasMediaUpload";
 import { notifyCompletarTrabajoPendientesRefresh } from "../utils/completarTrabajoPendientesRefresh";
+import { notifyMediaUploadSessionSettled } from "../../../features/media/utils/mediaUploadSessionNotify";
 import {
   applyCompletarTrabajoRecoveredUploadSuccess,
+  COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE,
   COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE,
   runCompletarTrabajoSoloEvidenciasFlow,
 } from "../utils/completarTrabajoRecoveredUploadFinal";
@@ -884,6 +889,12 @@ export function CompletarTrabajoModal({
     [readyArchivos.data]
   );
 
+  const readyGalleryStatus = readyArchivos.loading
+    ? "loading"
+    : readyArchivos.error
+      ? "error"
+      : "ready";
+
   const handleSafeAddMediaFiles = useCallback(
     (
       addFn: (files: FileList | File[], serverCount: number) => MediaQuotaAddResult,
@@ -1352,7 +1363,9 @@ export function CompletarTrabajoModal({
             );
             return;
           }
-          feedback.info("Trabajo guardado. Quedan fotos por subir.");
+          feedback.info(
+            "Trabajo guardado. Sigue en pendientes de fotos hasta que pulses Finalizar por ahora."
+          );
         })();
         return;
       }
@@ -1379,7 +1392,10 @@ export function CompletarTrabajoModal({
     try {
       await postFinalizarFotosPorAhora(resolvedRow.ruta_item_id);
       mediaQueues.clearForActiveRutaItem();
-      feedback.success("Podés agregar fotos más tarde desde Mis trabajos.");
+      notifyMediaUploadSessionSettled();
+      feedback.success(
+        "Este trabajo ya no figura como pendiente de fotos. Las que se guardaron se conservan. Podés agregar otras desde Mis actuaciones → Cargar más fotos."
+      );
       onSuccess(resolvedRow.ruta_item_id);
       setFinalizeConfirmOpen(false);
       onClose();
@@ -1448,6 +1464,13 @@ export function CompletarTrabajoModal({
             onCompleto: () => finishCompletarTrabajoFotosSuccess(),
             onGuardadoFotosPendientes: (det) => {
               applyRecoveryDetalle(det);
+              mediaQueues.clearUploadedFromQueue();
+              notifyMediaUploadSessionSettled();
+              const totalPend = det.row.media_resumen?.evidencias_pendientes_total ?? 0;
+              if (completarTrabajoPendienteCompartidoAbierto(det) && totalPend === 0) {
+                feedback.info(COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE);
+                return;
+              }
               feedback.info(
                 "El trabajo está guardado. Algunas fotos no se subieron; reintentá las que faltan."
               );
@@ -2727,9 +2750,21 @@ export function CompletarTrabajoModal({
           onClosePanel={handleClose}
         >
         <Stack spacing={2}>
+          {readyArchivos.loading ? (
+            <Alert severity="info" sx={completarAlertSx}>
+              Cargando fotos ya guardadas…
+            </Alert>
+          ) : null}
           {readyArchivos.error ? (
             <Alert severity="warning" sx={completarAlertSx}>
-              {readyArchivos.error}
+              {readyArchivos.error} No se puede afirmar que este trabajo no tenga fotos: la consulta no
+              terminó bien.
+            </Alert>
+          ) : null}
+          {soloEvidenciasUi && !readyArchivos.loading && !readyArchivos.error ? (
+            <Alert severity="info" sx={completarAlertSx}>
+              Las miniaturas son fotos ya guardadas; no hace falta volver a elegirlas. Si recargaste, volvé a
+              seleccionar solo las que no aparecen. No podemos saber cuántas faltaban de tu selección.
             </Alert>
           ) : null}
           {mediaSelectionError ? (
@@ -2747,6 +2782,8 @@ export function CompletarTrabajoModal({
             items={mediaQueues.fotoDoc.items}
             serverCount={serverReadyForCategoria("foto_documentacion_local")}
             readyServerItems={readyItemsForCategoria("foto_documentacion_local")}
+            readyGalleryStatus={readyGalleryStatus}
+            showSavedPhotosHints
             onAddFiles={(files) =>
               handleSafeAddMediaFiles(
                 mediaQueues.fotoDoc.addFiles,
@@ -2762,6 +2799,8 @@ export function CompletarTrabajoModal({
             items={mediaQueues.fotoActa.items}
             serverCount={serverReadyForCategoria("foto_acta")}
             readyServerItems={readyItemsForCategoria("foto_acta")}
+            readyGalleryStatus={readyGalleryStatus}
+            showSavedPhotosHints
             onAddFiles={(files) =>
               handleSafeAddMediaFiles(mediaQueues.fotoActa.addFiles, "foto_acta", files)
             }
@@ -2773,6 +2812,8 @@ export function CompletarTrabajoModal({
             items={mediaQueues.fotoInspeccion.items}
             serverCount={serverReadyForCategoria("foto_inspeccion")}
             readyServerItems={readyItemsForCategoria("foto_inspeccion")}
+            readyGalleryStatus={readyGalleryStatus}
+            showSavedPhotosHints
             onAddFiles={(files) =>
               handleSafeAddMediaFiles(
                 mediaQueues.fotoInspeccion.addFiles,
@@ -2823,9 +2864,12 @@ export function CompletarTrabajoModal({
       loading={finalizingPorAhora}
     >
       <Typography variant="body2" component="div" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-        <span>El trabajo ya está guardado.</span>
-        <span>No se subirán más fotos por ahora.</span>
-        <span>Podrás agregar fotos después desde Mis trabajos.</span>
+        <span>El trabajo alfanumérico ya está guardado. Las fotos que ya se subieron se conservan.</span>
+        <span>Este trabajo dejará de aparecer como pendiente de fotos.</span>
+        <span>
+          Las que no se subieron no se recuperan solas. Podrás volver a seleccionarlas después desde Mis
+          actuaciones → Cargar más fotos, si tenés acceso.
+        </span>
       </Typography>
     </ConfirmDialog>
     <ConfirmDialog
@@ -2838,8 +2882,14 @@ export function CompletarTrabajoModal({
       destructive
     >
       <Typography variant="body2" component="div" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-        <span>Podés seguir la subida en segundo plano o salir y reintentar las fotos que no terminaron.</span>
-        <span>Las fotos que ya se guardaron no se borran.</span>
+        <span>
+          La subida no continúa en segundo plano. Salir o pausar no declara que terminaste con las fotos.
+        </span>
+        <span>
+          Si recargás o cerrás el navegador, se pueden perder las que solo estaban en este teléfono y aún no
+          se guardaron.
+        </span>
+        <span>Las fotos que ya quedaron guardadas no se borran.</span>
       </Typography>
     </ConfirmDialog>
     </>

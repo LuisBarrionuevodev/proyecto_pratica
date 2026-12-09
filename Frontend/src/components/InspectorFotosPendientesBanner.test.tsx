@@ -33,13 +33,13 @@ describe("InspectorFotosPendientesBanner", () => {
   it("muestra aviso singular y enlace a Completar trabajos", () => {
     vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({ count: 1, enabled: true });
     const html = renderBanner();
-    expect(html).toContain("Te faltan subir fotos por una falla de conexión.");
+    expect(html).toContain("Hay un trabajo con fotos pendientes.");
     expect(html).toContain("Ir a Completar trabajos");
     expect(html).toContain("/completarTrabajos");
   });
 
   it("muestra cantidad cuando hay varios trabajos", () => {
     vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({ count: 2, enabled: true });
-    expect(renderBanner()).toContain("Te faltan subir fotos en 2 trabajos.");
+    expect(renderBanner()).toContain("Hay 2 trabajos con fotos pendientes.");
   });
 });
