@@ -183,6 +183,7 @@ export type ICompletarTrabajoMediaResumen = {
   foto_inspeccion?: ICompletarTrabajoMediaResumenCategoria;
   tiene_evidencias_pendientes?: boolean;
   evidencias_pendientes_total?: number;
+  evidencias_cierre_gen?: number;
 };
 
 /** Respuesta GET detalle (fase 1) para armar el formulario. */

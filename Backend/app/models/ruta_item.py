@@ -98,6 +98,12 @@ class RutaItem(db.Model):
         default=False,
         server_default=db.text("0"),
     )
+    evidencias_cierre_gen = db.Column(
+        db.Integer(),
+        nullable=False,
+        default=0,
+        server_default=db.text("0"),
+    )
     fotos_pendientes_cerradas_at = db.Column(db.DateTime, nullable=True, index=True)
     fotos_pendientes_cerradas_by_user_id = db.Column(
         db.Integer, db.ForeignKey("users.id"), nullable=True

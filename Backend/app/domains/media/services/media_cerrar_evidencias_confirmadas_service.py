@@ -35,23 +35,69 @@ def _contar_pending_completar_lectura_actual(ruta_item_id: int) -> int:
     return len(rows)
 
 
-def cerrar_evidencias_pendientes_confirmadas(ruta_item_id: int) -> dict:
-    """
-    Apaga la marca compartida si no hay PENDING de Completar trabajo en el momento del candado.
+def _gen_actual(item: RutaItem) -> int:
+    return int(getattr(item, "evidencias_cierre_gen", 0) or 0)
 
-    No escribe ``fotos_pendientes_cerradas_at``. Si esa fecha existe, no la borra ni reabre la marca.
-    Si hay PENDING y la marca estaba apagada sin finalización explícita, la vuelve a abrir.
+
+def _payload(
+    item: RutaItem,
+    *,
+    closed: bool,
+    already_closed: bool,
+    pending: int,
+    accepted_incomplete: bool,
+    stale: bool = False,
+) -> dict:
+    return {
+        "closed": closed,
+        "already_closed": already_closed,
+        "explicit_finalize": item.fotos_pendientes_cerradas_at is not None,
+        "pending_count": pending,
+        "accepted_incomplete": accepted_incomplete,
+        "stale": stale,
+        "evidencias_cierre_gen": _gen_actual(item),
+    }
+
+
+def cerrar_evidencias_pendientes_confirmadas(
+    ruta_item_id: int,
+    *,
+    aceptar_carga_incompleta: bool = False,
+    evidencias_cierre_gen: int | None = None,
+) -> dict:
+    """
+    Apaga la marca compartida del pendiente de fotos.
+
+    Cierre automático (``aceptar_carga_incompleta=False``):
+        Solo cierra si no hay PENDING de Completar trabajo en el candado.
+        Si hay PENDING y la marca estaba apagada sin Finalizar por ahora, la vuelve a abrir.
+        No exige generación.
+
+    Cierre explícito (``aceptar_carga_incompleta=True``):
+        Exige ``evidencias_cierre_gen`` igual a la del ítem bajo el mismo candado.
+        Si la gen no coincide, no apaga ni reabre. Si coincide, cierra aunque queden PENDING.
+        No borra intents ni fotos READY. No escribe ``fotos_pendientes_cerradas_at``.
 
     Parámetros:
         ruta_item_id: ítem FINALIZADO.
+        aceptar_carga_incompleta: el inspector aceptó cerrar con una carga anterior a medias.
+        evidencias_cierre_gen: generación congelada por el cliente (obligatoria si aceptar).
 
     Retorno:
-        Dict con ``closed``, ``already_closed``, ``explicit_finalize`` y ``pending_count``.
+        Dict con ``closed``, ``already_closed``, ``explicit_finalize``, ``pending_count``,
+        ``accepted_incomplete``, ``stale`` y ``evidencias_cierre_gen``.
 
     Errores:
         RutaItemAccessError: 401/403/404.
-        CerrarEvidenciasConfirmadasError: 422 si el ítem no está FINALIZADO.
+        CerrarEvidenciasConfirmadasError: 422 si el ítem no está FINALIZADO o falta la gen.
     """
+    aceptar = bool(aceptar_carga_incompleta)
+    if aceptar and evidencias_cierre_gen is None:
+        raise CerrarEvidenciasConfirmadasError(
+            "Falta evidencias_cierre_gen para cerrar con una carga incompleta.",
+            status_code=422,
+        )
+
     assert_current_user_can_access_ruta_item(
         int(ruta_item_id),
         allow_actuacion_assignment=True,
@@ -72,24 +118,39 @@ def cerrar_evidencias_pendientes_confirmadas(ruta_item_id: int) -> dict:
     pending = _contar_pending_completar_lectura_actual(int(item.id))
     explicit = item.fotos_pendientes_cerradas_at is not None
 
-    if pending > 0:
+    if aceptar and int(evidencias_cierre_gen) != _gen_actual(item):
+        db.session.rollback()
+        item = db.session.get(RutaItem, int(ruta_item_id))
+        assert item is not None
+        return _payload(
+            item,
+            closed=False,
+            already_closed=False,
+            pending=pending,
+            accepted_incomplete=False,
+            stale=True,
+        )
+
+    if pending > 0 and not aceptar:
         if not explicit and not item.evidencias_pendientes_abiertas:
             item.evidencias_pendientes_abiertas = True
         db.session.commit()
-        return {
-            "closed": False,
-            "already_closed": False,
-            "explicit_finalize": explicit,
-            "pending_count": pending,
-        }
+        return _payload(
+            item,
+            closed=False,
+            already_closed=False,
+            pending=pending,
+            accepted_incomplete=False,
+        )
 
     already = not bool(item.evidencias_pendientes_abiertas)
     if not explicit:
         item.evidencias_pendientes_abiertas = False
     db.session.commit()
-    return {
-        "closed": True,
-        "already_closed": already or explicit,
-        "explicit_finalize": explicit,
-        "pending_count": 0,
-    }
+    return _payload(
+        item,
+        closed=True,
+        already_closed=already or explicit,
+        pending=pending,
+        accepted_incomplete=aceptar and pending > 0,
+    )

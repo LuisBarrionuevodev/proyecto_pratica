@@ -420,6 +420,14 @@ describe("CompletarTrabajoModal", () => {
     expect(src).toContain("ocultarModoPendiente");
     expect(src).toContain("descartarCargaVisual");
     expect(src).toContain("puedeAnunciarExitoCargaFotos");
+    expect(src).toContain("COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE");
+    expect(src).toContain("COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA");
+    expect(src).toContain("COMPLETAR_TRABAJO_CIERRE_STALE_MESSAGE");
+    expect(src).toContain("COMPLETAR_TRABAJO_CIERRE_YA_CERRADO_MESSAGE");
+    expect(src).toContain("cierreExplicitoGenRef");
+    expect(src).toContain("confirmarCierreExplicitoPeseACargaIncompleta");
+    expect(src).toContain("Seguir revisando");
+    expect(src).toContain("Cerrar pendiente");
   });
 
   it("MEDIA-PENDIENTES.1: Finalizar por ahora notifica banner y no promete segundo plano", () => {

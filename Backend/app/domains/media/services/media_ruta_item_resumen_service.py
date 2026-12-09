@@ -77,12 +77,14 @@ def build_media_resumen_ruta_item(ruta_item_id: int) -> dict[str, object]:
         }
 
     tiene_oblig = obligatoria_abierta
+    gen = int(getattr(item, "evidencias_cierre_gen", 0) or 0) if item is not None else 0
     return {
         **out_cats,
         "tiene_evidencias_pendientes": tiene_oblig,
         "evidencias_pendientes_total": count_pending_completar_trabajo(int(ruta_item_id))
         if tiene_oblig
         else 0,
+        "evidencias_cierre_gen": gen,
     }
 
 

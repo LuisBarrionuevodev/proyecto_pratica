@@ -4,7 +4,6 @@ import {
   COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE,
 } from "./completarTrabajoSoloEvidenciasMediaUpload";
 import { isLocalCompletarTrabajoMediaQueueFinished } from "./completarTrabajoEvidenciasConfirm";
-import { waitForCompletarTrabajoEvidenciasBackendSync } from "./completarTrabajoMediaPostUploadSync";
 import type { CompletarTrabajoSoloEvidenciasMediaUploadDeps } from "./completarTrabajoSoloEvidenciasMediaUpload";
 import { runCompletarTrabajoSoloEvidenciasMediaUpload } from "./completarTrabajoSoloEvidenciasMediaUpload";
 import { countUploadableQueueItems } from "../../../features/media/utils/actuacionManualMediaSave";
@@ -64,22 +63,10 @@ export async function confirmCompletarTrabajoEvidenciasDefinitiveSuccess(
   if (!localFinished && deps.getQueueItems().length > 0) {
     return { outcome: "partial", refreshFailed: false };
   }
-
-  const sync = await waitForCompletarTrabajoEvidenciasBackendSync(deps.rutaItemId, {
-    fetchDetalle: deps.fetchDetalleForConfirm,
-    fetchArchivos: deps.fetchArchivosForReconcile,
-  });
-  const backendOk = sync.status === "completo";
-
-  if (backendOk && (localFinished || deps.getQueueItems().length === 0)) {
+  if (localFinished) {
     deps.clearUploadedFromQueue();
     return { outcome: "success", refreshFailed: false };
   }
-
-  if (!backendOk && localFinished) {
-    return { outcome: "partial", refreshFailed: false };
-  }
-
   return { outcome: "empty", refreshFailed: false };
 }
 

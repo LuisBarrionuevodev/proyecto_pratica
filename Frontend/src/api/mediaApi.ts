@@ -57,14 +57,28 @@ export async function deleteArchivo(archivoId: number): Promise<{ archivo_id: nu
   return data;
 }
 
-export async function postCerrarEvidenciasConfirmadas(rutaItemId: number): Promise<{
+export async function postCerrarEvidenciasConfirmadas(
+  rutaItemId: number,
+  opts?: { aceptarCargaIncompleta?: boolean; evidenciasCierreGen?: number }
+): Promise<{
   closed: boolean;
   already_closed?: boolean;
   explicit_finalize?: boolean;
   pending_count?: number;
+  accepted_incomplete?: boolean;
+  stale?: boolean;
+  evidencias_cierre_gen?: number;
 }> {
+  const body: Record<string, unknown> = {};
+  if (opts?.aceptarCargaIncompleta) {
+    body.aceptar_carga_incompleta = true;
+    if (typeof opts.evidenciasCierreGen === "number") {
+      body.evidencias_cierre_gen = opts.evidenciasCierreGen;
+    }
+  }
   const { data } = await apiClient.post(
-    `/ruta-items/${rutaItemId}/fotos/cerrar-evidencias-confirmadas`
+    `/ruta-items/${rutaItemId}/fotos/cerrar-evidencias-confirmadas`,
+    body
   );
   return data;
 }

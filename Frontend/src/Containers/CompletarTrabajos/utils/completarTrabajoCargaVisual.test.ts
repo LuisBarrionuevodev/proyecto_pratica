@@ -78,7 +78,7 @@ describe("puedeAnunciarExitoCargaFotos", () => {
   });
 
   it("no anuncia éxito si el resultado es incierto, falló, se canceló, se cerró o se desmontó", () => {
-    for (const estado of ["no_confirmado", "rechazado_pending", "no_aplica"] as const) {
+    for (const estado of ["no_confirmado", "rechazado_pending", "no_aplica", "stale"] as const) {
       expect(puedeAnunciarExitoCargaFotos({ estado, descartada: false })).toBe(false);
     }
     expect(puedeAnunciarExitoCargaFotos({ estado: "cerrado", descartada: true })).toBe(false);

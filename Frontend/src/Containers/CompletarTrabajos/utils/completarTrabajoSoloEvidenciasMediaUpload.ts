@@ -6,10 +6,7 @@ import {
 } from "../../../features/media/utils/actuacionManualMediaSave";
 import type { MediaQueuedFile, RutaItemArchivosListResponse } from "../../../features/media/mediaTypes";
 import { isLocalCompletarTrabajoMediaQueueFinished } from "./completarTrabajoEvidenciasConfirm";
-import {
-  waitForCompletarTrabajoEvidenciasBackendSync,
-  type WaitCompletarTrabajoEvidenciasSyncOptions,
-} from "./completarTrabajoMediaPostUploadSync";
+import type { WaitCompletarTrabajoEvidenciasSyncOptions } from "./completarTrabajoMediaPostUploadSync";
 
 export const COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE =
   "Trabajo y fotos subidos correctamente.";
@@ -50,27 +47,7 @@ export async function runCompletarTrabajoSoloEvidenciasMediaUpload(
     return base;
   }
 
-  const sync = await waitForCompletarTrabajoEvidenciasBackendSync(deps.rutaItemId, {
-    fetchDetalle: deps.fetchDetalleForConfirm,
-    fetchArchivos: deps.fetchArchivosForReconcile,
-    ...deps.evidenciasSyncOptions,
-  });
-
-  if (sync.status === "completo") {
-    deps.clearUploadedFromQueue();
-    return {
-      outcome: "success",
-      refreshFailed: base.refreshFailed,
-    };
-  }
-
-  if (base.outcome === "success" || localFinished) {
-    return {
-      outcome: "partial",
-      refreshFailed: base.refreshFailed || sync.status === "error",
-    };
-  }
-
+  // El pendiente compartido lo cierra POST cerrar-evidencias-confirmadas, no esta espera.
   return base;
 }
 

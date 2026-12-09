@@ -54,7 +54,7 @@ export const MediaUploadProgress = forwardRef<HTMLElement, Props>(function Media
 
   if (confirming) {
     const counterLine =
-      total > 0 ? `${done} / ${total}${counterSuffix}` : "Esperando la respuesta del servidor";
+      total > 0 ? `${done} / ${total}${counterSuffix}` : "Confirmando fotos…";
     return (
       <Box
         ref={ref}

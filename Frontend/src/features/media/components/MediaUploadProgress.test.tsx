@@ -98,7 +98,7 @@ describe("MediaUploadProgress", () => {
       <MediaUploadProgress open confirming sessionActive={false} globalPct={0} items={[]} />
     );
     expect(html).toContain("Confirmando…");
-    expect(html).toContain("Esperando la respuesta del servidor");
+    expect(html).toContain("Confirmando fotos…");
     expect(html).not.toContain("Fotos cargadas correctamente");
   });
 

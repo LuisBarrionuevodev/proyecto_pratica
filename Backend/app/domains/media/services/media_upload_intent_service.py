@@ -193,6 +193,22 @@ def _try_resolve_existing_upload_intent(
     return None
 
 
+def _bump_evidencias_cierre_gen_si_completar(ruta_item_id: int, origin: str) -> None:
+    """
+    Sube la generación de cierre si el intent es actividad nueva de Completar trabajo.
+
+    El ítem ya debe estar bloqueado. No hace commit. No sube en MIS_TRABAJOS.
+    """
+    if origin != UPLOAD_ORIGIN_COMPLETAR_TRABAJO:
+        return
+    item = db.session.get(RutaItem, int(ruta_item_id))
+    if item is None:
+        return
+    actual = int(getattr(item, "evidencias_cierre_gen", 0) or 0)
+    item.evidencias_cierre_gen = actual + 1
+    flag_modified(item, "evidencias_cierre_gen")
+
+
 def _reabrir_marca_si_intento_completar_pendiente(ruta_item_id: int, origin: str) -> bool:
     """
     Vuelve a abrir el pendiente compartido si el intento es de Completar trabajo y no hubo Finalizar por ahora.
@@ -266,6 +282,7 @@ def _persist_new_upload_intent(
     db.session.flush()
 
     origin = normalize_upload_origin_for_create(getattr(body, "upload_origin", None))
+    _bump_evidencias_cierre_gen_si_completar(int(ruta_item_id), origin)
     _reabrir_marca_si_intento_completar_pendiente(int(ruta_item_id), origin)
     link = RutaItemArchivo(
         ruta_item_id=int(ruta_item_id),
@@ -349,8 +366,9 @@ def crear_upload_intent(
     if resolved is not None:
         if resolved.status == "PENDING":
             origin = normalize_upload_origin_for_create(getattr(body, "upload_origin", None))
-            if _reabrir_marca_si_intento_completar_pendiente(int(ruta_item_id), origin):
-                db.session.commit()
+            _bump_evidencias_cierre_gen_si_completar(int(ruta_item_id), origin)
+            _reabrir_marca_si_intento_completar_pendiente(int(ruta_item_id), origin)
+            db.session.commit()
         return resolved
 
     try:
@@ -378,8 +396,9 @@ def crear_upload_intent(
         if resolved is not None:
             if resolved.status == "PENDING":
                 origin = normalize_upload_origin_for_create(getattr(body, "upload_origin", None))
-                if _reabrir_marca_si_intento_completar_pendiente(int(ruta_item_id), origin):
-                    db.session.commit()
+                _bump_evidencias_cierre_gen_si_completar(int(ruta_item_id), origin)
+                _reabrir_marca_si_intento_completar_pendiente(int(ruta_item_id), origin)
+                db.session.commit()
             return resolved
         return crear_upload_intent(
             ruta_item_id=ruta_item_id,

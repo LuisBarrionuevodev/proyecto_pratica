@@ -78,11 +78,12 @@ describe("completarTrabajoSoloEvidenciasMediaUpload", () => {
     expect(clear).toHaveBeenCalled();
   });
 
-  it("local partial pero backend confirma sin pendientes → success definitivo", async () => {
+  it("cola ya READY no vuelve a subir: el cierre lo decide el POST", async () => {
     let items: MediaQueuedFile[] = [queued("ready", 1), queued("ready", 2)];
+    const uploadAll = vi.fn();
     const result = await runCompletarTrabajoSoloEvidenciasMediaUpload({
       rutaItemId: 2,
-      uploadAll: vi.fn(),
+      uploadAll,
       getQueueItems: () => items,
       applyQueueItems: (next) => {
         items = next;
@@ -91,24 +92,17 @@ describe("completarTrabajoSoloEvidenciasMediaUpload", () => {
         items = [];
       }),
       reloadServer: vi.fn(),
-      fetchDetalleForConfirm: vi.fn().mockResolvedValue(detalleCompleto),
     });
-    expect(result.outcome).toBe("success");
+    expect(result.outcome).toBe("empty");
+    expect(uploadAll).not.toHaveBeenCalled();
   });
 
-  it("opción S: READY local con pendiente compartido abierto no cierra", async () => {
+  it("opción S: READY local no consulta el detalle; el cierre lo decide el POST", async () => {
     let items: MediaQueuedFile[] = [queued("pending", null)];
     const uploadAll = vi.fn(async () => {
       items = [queued("ready", 11)];
     });
-    const detalleFlagAbiertoSinPending = {
-      ui_policy: { solo_evidencias_pendientes: true, cierre_alfanumerico_readonly: true },
-      row: {
-        trabajo_guardado_evidencias_pendientes: true,
-        media_resumen: { tiene_evidencias_pendientes: true, evidencias_pendientes_total: 0 },
-      },
-    };
-    const fetchDetalle = vi.fn().mockResolvedValue(detalleFlagAbiertoSinPending);
+    const fetchDetalle = vi.fn();
 
     const result = await runCompletarTrabajoSoloEvidenciasMediaUpload({
       rutaItemId: 10,
@@ -136,15 +130,10 @@ describe("completarTrabajoSoloEvidenciasMediaUpload", () => {
         foto_inspeccion: [],
       }),
       fetchDetalleForConfirm: fetchDetalle,
-      evidenciasSyncOptions: {
-        maxAttempts: 2,
-        delayMs: 0,
-        sleep: vi.fn().mockResolvedValue(undefined),
-      },
     });
 
-    expect(result.outcome).toBe("partial");
-    expect(shouldCloseCompletarTrabajoAfterSoloEvidenciasUpload(result.outcome)).toBe(false);
+    expect(result.outcome).toBe("success");
+    expect(fetchDetalle).not.toHaveBeenCalled();
   });
 
   it("backend con pendientes → partial y no cierra", async () => {
