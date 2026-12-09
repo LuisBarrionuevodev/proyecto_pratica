@@ -15,6 +15,8 @@ type Props = {
   onRetry?: (localId: string) => void;
   /** Completar trabajo: el contador es de la selección actual, no del trabajo entero. */
   counterSuffix?: string;
+  /** La subida local terminó y todavía se espera la confirmación. No anuncia éxito. */
+  confirming?: boolean;
 };
 
 function countProgress(items: MediaQueuedFile[]): { done: number; total: number; current: number } {
@@ -32,11 +34,11 @@ function countProgress(items: MediaQueuedFile[]): { done: number; total: number;
  * El contador N/Total es la fuente de verdad visual; la barra refleja archivos completados.
  */
 export const MediaUploadProgress = forwardRef<HTMLElement, Props>(function MediaUploadProgress(
-  { open, sessionActive, globalPct, items, onRetry, counterSuffix = "" },
+  { open, sessionActive, globalPct, items, onRetry, counterSuffix = "", confirming = false },
   ref
 ) {
   const { mode, colors } = useDigitalizaTheme();
-  if (!open || items.length === 0) return null;
+  if (!open || (items.length === 0 && !confirming)) return null;
 
   const { done, total, current } = countProgress(items);
   const inFlight = items.some(
@@ -49,6 +51,46 @@ export const MediaUploadProgress = forwardRef<HTMLElement, Props>(function Media
   const textPrimary = colors.text.primary;
   const textMuted = colors.text.muted;
   const errorColor = "#d32f2f";
+
+  if (confirming) {
+    const counterLine =
+      total > 0 ? `${done} / ${total}${counterSuffix}` : "Esperando la respuesta del servidor";
+    return (
+      <Box
+        ref={ref}
+        component="section"
+        className="notranslate"
+        translate="no"
+        data-testid="media-upload-progress-panel"
+        aria-live="polite"
+        aria-busy={true}
+        sx={{
+          ...mediaUploadProgressPanelSx(mode),
+          mb: 2,
+          position: "relative",
+          width: "100%",
+          maxWidth: "100%",
+        }}
+      >
+        <Typography variant="subtitle1" sx={{ color: textPrimary, fontWeight: 700 }}>
+          Confirmando…
+        </Typography>
+        <Typography variant="h6" sx={{ color: textPrimary, fontWeight: 700, mt: 0.5, letterSpacing: 0.5 }}>
+          {counterLine}
+        </Typography>
+        <Typography variant="body2" sx={{ color: textMuted, mt: 0.5 }}>
+          No cierres esta pantalla.
+        </Typography>
+        <LinearProgress
+          variant="indeterminate"
+          sx={{ mt: 1.5, mb: 1, height: 10, borderRadius: 1, bgcolor: "action.hover" }}
+        />
+        <Typography variant="body2" sx={{ color: textMuted }}>
+          Todavía no se anuncia el éxito.
+        </Typography>
+      </Box>
+    );
+  }
 
   let headline = "Subiendo fotos";
   let counterLine = `${current} / ${total}${counterSuffix}`;

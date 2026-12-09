@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { getInspectorFotosPendientesCount } from "../api/completarTrabajoApi";
 import { useAppSession } from "../auth/AppSessionProvider";
+import {
+  inspectorFotosPendientesReloadAction,
+  isCompletarTrabajoCargaBannerHold,
+  subscribeCompletarTrabajoCargaBannerHold,
+} from "../features/media/utils/completarTrabajoCargaBannerHold";
 import { subscribeInspectorFotosPendientesRefresh } from "../features/media/utils/mediaUploadSessionNotify";
 
 const POLL_MS = 60_000;
@@ -14,10 +19,15 @@ export function useInspectorFotosPendientesCount() {
   const [count, setCount] = useState(0);
 
   const reload = useCallback(async () => {
-    if (!enabled) {
+    const action = inspectorFotosPendientesReloadAction(
+      enabled,
+      isCompletarTrabajoCargaBannerHold()
+    );
+    if (action === "reset") {
       setCount(0);
       return;
     }
+    if (action === "skip") return;
     try {
       const n = await getInspectorFotosPendientesCount();
       setCount(n);
@@ -31,9 +41,11 @@ export function useInspectorFotosPendientesCount() {
     if (!enabled) return;
     const id = window.setInterval(() => void reload(), POLL_MS);
     const unsub = subscribeInspectorFotosPendientesRefresh(() => void reload());
+    const unsubHold = subscribeCompletarTrabajoCargaBannerHold(() => void reload());
     return () => {
       window.clearInterval(id);
       unsub();
+      unsubHold();
     };
   }, [enabled, reload]);
 

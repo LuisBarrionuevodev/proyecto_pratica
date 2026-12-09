@@ -110,4 +110,72 @@ describe("confirmarCierreAutomaticoTrasSeleccion", () => {
     });
     expect(estado).toBe("rechazado_pending");
   });
+
+  it("una confirmación lenta sigue en curso y, si responde a tiempo, cierra", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchDetalle = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve(detalle({ pending: 0, abierto: true })), 8_000);
+          })
+      );
+      const postCerrar = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve({ closed: true }), 4_000);
+          })
+      );
+      let settled = false;
+      const estado = confirmarCierreAutomaticoTrasSeleccion({
+        rutaItemId: 1,
+        huboSeleccionEnEstaVisita: true,
+        queue: [],
+        fetchDetalle: fetchDetalle as never,
+        postCerrar: postCerrar as never,
+        timeoutMs: 20_000,
+      }).then((value) => {
+        settled = true;
+        return value;
+      });
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(4_000);
+      await expect(estado).resolves.toBe("cerrado");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("si la confirmación no responde, vence en incierto y la respuesta tardía no es éxito", async () => {
+    vi.useFakeTimers();
+    try {
+      let release: (value: unknown) => void = () => undefined;
+      const hung = new Promise((resolve) => {
+        release = resolve;
+      });
+      const estado = confirmarCierreAutomaticoTrasSeleccion({
+        rutaItemId: 1,
+        huboSeleccionEnEstaVisita: true,
+        queue: [],
+        fetchDetalle: () => hung as Promise<never>,
+        postCerrar: () => hung as Promise<never>,
+        timeoutMs: 20_000,
+      });
+      await vi.advanceTimersByTimeAsync(19_000);
+      let settled = false;
+      void estado.then(() => {
+        settled = true;
+      });
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(estado).resolves.toBe("no_confirmado");
+      release(detalle({ pending: 0, abierto: false }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(estado).resolves.toBe("no_confirmado");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

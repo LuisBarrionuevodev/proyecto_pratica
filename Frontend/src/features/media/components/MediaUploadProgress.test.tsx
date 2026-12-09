@@ -72,6 +72,36 @@ describe("MediaUploadProgress", () => {
     expect(html).toContain("Iniciando la foto 1");
   });
 
+  it("muestra Confirmando sin anunciar éxito ni el modo de pendientes", () => {
+    const html = renderToStaticMarkup(
+      <MediaUploadProgress
+        open
+        confirming
+        sessionActive={false}
+        globalPct={100}
+        items={[item("ready", 1), item("ready", 2)]}
+      />
+    );
+    expect(html).toContain("Confirmando…");
+    expect(html).toContain("Todavía no se anuncia el éxito");
+    expect(html).toContain("No cierres esta pantalla");
+    expect(html).toMatch(/2\s*\/\s*2/);
+    expect(html).not.toContain("Fotos cargadas correctamente");
+    expect(html).not.toContain("Carga finalizada");
+    expect(html).not.toContain("subí las fotos");
+    expect(html).not.toContain("CONTINUAR SUBIDA");
+    expect(html).not.toContain("FINALIZAR POR AHORA");
+  });
+
+  it("muestra Confirmando aunque la cola local ya se haya limpiado", () => {
+    const html = renderToStaticMarkup(
+      <MediaUploadProgress open confirming sessionActive={false} globalPct={0} items={[]} />
+    );
+    expect(html).toContain("Confirmando…");
+    expect(html).toContain("Esperando la respuesta del servidor");
+    expect(html).not.toContain("Fotos cargadas correctamente");
+  });
+
   it("muestra copy de carga interrumpida", () => {
     const html = renderToStaticMarkup(
       <MediaUploadProgress

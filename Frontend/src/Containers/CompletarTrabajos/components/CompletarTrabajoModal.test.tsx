@@ -415,6 +415,11 @@ describe("CompletarTrabajoModal", () => {
     expect(src).toContain("de esta selección");
     expect(src).toContain("postCerrarEvidenciasConfirmadas");
     expect(src).toContain("notifyMediaUploadSessionSettled");
+    expect(src).toContain("presentarCargaCompletarTrabajo");
+    expect(src).toContain("Confirmando…");
+    expect(src).toContain("ocultarModoPendiente");
+    expect(src).toContain("descartarCargaVisual");
+    expect(src).toContain("puedeAnunciarExitoCargaFotos");
   });
 
   it("MEDIA-PENDIENTES.1: Finalizar por ahora notifica banner y no promete segundo plano", () => {

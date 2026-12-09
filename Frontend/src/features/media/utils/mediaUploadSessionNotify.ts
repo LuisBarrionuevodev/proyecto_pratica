@@ -1,4 +1,5 @@
 import { notifyCompletarTrabajoPendientesRefresh } from "../../../Containers/CompletarTrabajos/utils/completarTrabajoPendientesRefresh";
+import { isCompletarTrabajoCargaBannerHold } from "./completarTrabajoCargaBannerHold";
 
 type Listener = () => void;
 
@@ -20,8 +21,13 @@ export function notifyInspectorFotosPendientesRefresh(): void {
   }
 }
 
-/** Invalida listados Completar trabajo y conteo de pendientes del Inspector. */
+/**
+ * Invalida listados Completar trabajo y conteo de pendientes del Inspector.
+ * Durante la carga activa de Completar trabajo no refresca: el aviso solo tiene un
+ * conteo y ese refresco haría parpadear el trabajo que todavía se está confirmando.
+ */
 export function notifyMediaUploadSessionSettled(): void {
+  if (isCompletarTrabajoCargaBannerHold()) return;
   notifyCompletarTrabajoPendientesRefresh();
   notifyInspectorFotosPendientesRefresh();
 }

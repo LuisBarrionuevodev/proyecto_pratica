@@ -15,6 +15,9 @@ export type CierreEvidenciasConfirmadasResponse = {
 
 export type CierreAutomaticoEstado = "cerrado" | "rechazado_pending" | "no_confirmado" | "no_aplica";
 
+/** Tope de la confirmación. Una respuesta más lenta queda incierta y no anuncia éxito. */
+export const CONFIRMACION_CIERRE_PLAZO_MS = 20_000;
+
 /**
  * Una cola vacía al abrir, sin fotos elegidas en esta visita, no es una carga exitosa.
  */
@@ -32,8 +35,27 @@ function pendingTotal(det: ICompletarTrabajoDetalleResponse): number | null {
 }
 
 /**
+ * Si la confirmación no responde dentro del plazo, el resultado es incierto.
+ * Una respuesta tardía no cambia ese resultado.
+ */
+export function esperarConfirmacionConPlazo<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  siVence: T
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const plazo = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(siVence), timeoutMs);
+  });
+  return Promise.race([work, plazo]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
+/**
  * Pide el cierre solo después de leer el detalle. Si la respuesta se pierde, no anuncia éxito
  * hasta que una consulta posterior muestre la marca apagada y cero PENDING, o hasta un reintento idempotente.
+ * Si el servidor no responde dentro del plazo, devuelve `no_confirmado`.
  */
 export async function confirmarCierreAutomaticoTrasSeleccion(input: {
   rutaItemId: number;
@@ -41,6 +63,7 @@ export async function confirmarCierreAutomaticoTrasSeleccion(input: {
   queue: MediaQueuedFile[];
   fetchDetalle?: (id: number) => Promise<ICompletarTrabajoDetalleResponse>;
   postCerrar?: (id: number) => Promise<CierreEvidenciasConfirmadasResponse>;
+  timeoutMs?: number;
 }): Promise<CierreAutomaticoEstado> {
   if (
     !puedePedirCierreAutomatico({
@@ -51,6 +74,20 @@ export async function confirmarCierreAutomaticoTrasSeleccion(input: {
     return "no_aplica";
   }
 
+  return esperarConfirmacionConPlazo(
+    confirmarCierreAutomaticoEnCurso(input),
+    input.timeoutMs ?? CONFIRMACION_CIERRE_PLAZO_MS,
+    "no_confirmado"
+  );
+}
+
+async function confirmarCierreAutomaticoEnCurso(input: {
+  rutaItemId: number;
+  huboSeleccionEnEstaVisita: boolean;
+  queue: MediaQueuedFile[];
+  fetchDetalle?: (id: number) => Promise<ICompletarTrabajoDetalleResponse>;
+  postCerrar?: (id: number) => Promise<CierreEvidenciasConfirmadasResponse>;
+}): Promise<CierreAutomaticoEstado> {
   const fetchDetalle = input.fetchDetalle ?? getCompletarTrabajoDetalle;
   const postCerrar = input.postCerrar;
   if (!postCerrar) return "no_confirmado";

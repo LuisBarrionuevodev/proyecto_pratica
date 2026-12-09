@@ -80,6 +80,11 @@ import {
   puedePedirCierreAutomatico,
   type CierreAutomaticoEstado,
 } from "../utils/completarTrabajoCierreAutomatico";
+import { presentarCargaCompletarTrabajo, puedeAnunciarExitoCargaFotos } from "../utils/completarTrabajoCargaVisual";
+import {
+  beginCompletarTrabajoCargaBannerHold,
+  endCompletarTrabajoCargaBannerHold,
+} from "../../../features/media/utils/completarTrabajoCargaBannerHold";
 import { getRutaItemMediaUploadSnapshot } from "../../../features/media/rutaItemMediaUploadStore";
 import { newCompletarTrabajoCierreIdempotencyKey } from "../utils/completarTrabajoCierreIdempotency";
 import type { MediaQuotaAddResult } from "../utils/completarTrabajoMediaQuota";
@@ -571,6 +576,9 @@ export function CompletarTrabajoModal({
   const [realizoNuevaInspeccion, setRealizoNuevaInspeccion] = useState("");
   const [observacionesEjecucion, setObservacionesEjecucion] = useState("");
   const [saving, setSaving] = useState(false);
+  const [faseCarga, setFaseCarga] = useState<"idle" | "activa">("idle");
+  const cargaVisualActivaRef = useRef(false);
+  const cargaDescartadaRef = useRef(false);
   /** Claves alineadas al payload / errores 422 del backend (pydantic field names). */
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -589,6 +597,24 @@ export function CompletarTrabajoModal({
   const { visible: mediaProgressVisible, clearHold: clearMediaUploadPanelHold } =
     useMediaUploadPanelHold(mediaSessionActive, mediaProgressItems);
   const autoCloseAfterUploadRef = useRef<number | null>(null);
+  const beginCargaVisual = useCallback(() => {
+    if (cargaVisualActivaRef.current) return;
+    cargaDescartadaRef.current = false;
+    cargaVisualActivaRef.current = true;
+    setFaseCarga("activa");
+    beginCompletarTrabajoCargaBannerHold();
+  }, []);
+  const endCargaVisual = useCallback(() => {
+    if (!cargaVisualActivaRef.current) return;
+    cargaVisualActivaRef.current = false;
+    setFaseCarga("idle");
+    endCompletarTrabajoCargaBannerHold();
+    notifyMediaUploadSessionSettled();
+  }, []);
+  const descartarCargaVisual = useCallback(() => {
+    cargaDescartadaRef.current = true;
+    endCargaVisual();
+  }, [endCargaVisual]);
   const visitaTuvoSeleccionRef = useRef(false);
   const ultimoCierreAutomaticoRef = useRef<CierreAutomaticoEstado>("no_aplica");
   const mediaUploadProgressPanelRef = useRef<HTMLElement | null>(null);
@@ -868,6 +894,12 @@ export function CompletarTrabajoModal({
   const displayRow = resolvedRow ?? row;
   const soloEvidenciasUi = isCompletarTrabajoSoloFotosMode(uiPolicy, resolvedRow);
   const seleccionActualIncompleta = hasIncompleteUploadInQueue(mediaQueues.allItems);
+  const presentacionCarga = presentarCargaCompletarTrabajo({
+    fase: faseCarga,
+    sessionActive: mediaSessionActive,
+    queueIncomplete: seleccionActualIncompleta,
+    soloEvidencias: soloEvidenciasUi,
+  });
 
   const notifyMediaQuotaAdd = useCallback(
     (result: MediaQuotaAddResult) => {
@@ -936,6 +968,7 @@ export function CompletarTrabajoModal({
   );
 
   const applyCierreConfirmado = useCallback((item: ICompletarTrabajoPendienteRow) => {
+    if (mediaQueues.hasPendingUpload) beginCargaVisual();
     setResolvedRow(item);
     setUiPolicy((prev) => ({
       ...(prev ?? {
@@ -949,7 +982,7 @@ export function CompletarTrabajoModal({
       solo_evidencias_pendientes: true,
       cierre_alfanumerico_readonly: true,
     }));
-  }, []);
+  }, [beginCargaVisual, mediaQueues.hasPendingUpload]);
 
   const applyRecoveryDetalle = useCallback(
     (det: import("../../../api/completarTrabajoApi").ICompletarTrabajoDetalleResponse) => {
@@ -1054,10 +1087,15 @@ export function CompletarTrabajoModal({
     ratificacionCumplimientoDefinido;
   const tipoIniciadorLabel = completarTrabajoHeaderTitulo(displayRow?.tipo_iniciador);
   const headerSubtituloBase = completarTrabajoHeaderSubtitulo(displayRow?.fecha_actuacion);
-  const headerSubtitulo = soloEvidenciasUi
-    ? "Trabajo guardado · subí las fotos que faltan"
-    : headerSubtituloBase;
+  const headerSubtitulo =
+    soloEvidenciasUi && !presentacionCarga.ocultarModoPendiente
+      ? "Trabajo guardado · subí las fotos que faltan"
+      : headerSubtituloBase;
   const showDomicilioEnDetalle = completarTrabajoShowDomicilioEnDetalle(displayRow?.tipo_iniciador);
+  useEffect(() => {
+    if (!presentacionCarga.confirmar) return;
+    scrollToMediaUploadPanel();
+  }, [presentacionCarga.confirmar, scrollToMediaUploadPanel]);
   useEffect(() => {
     if (!open || !resolvedRow) return;
     if (!esReinspeccionOficioGenerico(resolvedRow.tipo_iniciador)) return;
@@ -1174,6 +1212,14 @@ export function CompletarTrabajoModal({
 
   const finishCompletarTrabajoFotosSuccess = useCallback(() => {
     if (!resolvedRow) return;
+    if (
+      !puedeAnunciarExitoCargaFotos({
+        estado: "cerrado",
+        descartada: cargaDescartadaRef.current,
+      })
+    ) {
+      return;
+    }
     notifyMediaUploadSessionSettled();
     applyCompletarTrabajoRecoveredUploadSuccess(resolvedRow.ruta_item_id, {
       clearTransientErrors: () => {
@@ -1236,18 +1282,34 @@ export function CompletarTrabajoModal({
 
   const uploadMediaAfterCierre = useCallback(async (): Promise<boolean> => {
     if (!resolvedRow || !mediaQueues.hasPendingUpload) return true;
+    beginCargaVisual();
     if (mediaQueues.getLatestQueueItems().length > 0) {
       visitaTuvoSeleccionRef.current = true;
     }
     const deps = completarTrabajoMediaSaveDeps();
-    if (!deps) return false;
+    if (!deps) {
+      endCargaVisual();
+      return false;
+    }
     scrollToMediaUploadPanel();
     await runCompletarTrabajoSoloEvidenciasFlow(deps);
+    const queue = mediaQueues.getLatestQueueItems();
+    if (
+      !puedePedirCierreAutomatico({
+        huboSeleccionEnEstaVisita: visitaTuvoSeleccionRef.current,
+        queue,
+      })
+    ) {
+      endCargaVisual();
+    }
     const estado = await aplicarCierreAutomatico();
+    if (estado !== "cerrado") endCargaVisual();
     return estado === "cerrado";
   }, [
     aplicarCierreAutomatico,
+    beginCargaVisual,
     completarTrabajoMediaSaveDeps,
+    endCargaVisual,
     mediaQueues,
     resolvedRow,
     scrollToMediaUploadPanel,
@@ -1257,8 +1319,12 @@ export function CompletarTrabajoModal({
     if (!open) {
       autoCloseAfterUploadRef.current = null;
       setUploadExitConfirmOpen(false);
+      descartarCargaVisual();
     }
-  }, [open]);
+    return () => {
+      descartarCargaVisual();
+    };
+  }, [descartarCargaVisual, open]);
 
   useEffect(() => {
     if (!open || openedRutaItemId == null) {
@@ -1272,6 +1338,8 @@ export function CompletarTrabajoModal({
 
   useEffect(() => {
     if (!open || !soloEvidenciasUi || mediaSessionActive || saving || !resolvedRow) return;
+    if (cargaDescartadaRef.current) return;
+    if (ultimoCierreAutomaticoRef.current === "no_confirmado") return;
     const localFinished = isLocalCompletarTrabajoMediaQueueFinished(mediaQueues.allItems);
     if (!localFinished || mediaProgressItems.length === 0) return;
     if ((mediaQueues.uploadableCount ?? 0) > 0) return;
@@ -1474,10 +1542,11 @@ export function CompletarTrabajoModal({
   const handleConfirmSalirYPausarSubida = useCallback(() => {
     setUploadExitConfirmOpen(false);
     mediaQueues.pauseActiveUpload();
+    descartarCargaVisual();
     setSaving(false);
     autoCloseAfterUploadRef.current = null;
     onClose();
-  }, [mediaQueues, onClose]);
+  }, [descartarCargaVisual, mediaQueues, onClose]);
 
   const handleClose = requestModalClose;
 
@@ -1493,6 +1562,7 @@ export function CompletarTrabajoModal({
     setFieldErrors({});
 
     if (isCompletarTrabajoSoloFotosMode(uiPolicy, resolvedRow)) {
+      beginCargaVisual();
       setSaving(true);
       scrollToMediaUploadPanel();
       try {
@@ -1502,11 +1572,21 @@ export function CompletarTrabajoModal({
         const deps = completarTrabajoMediaSaveDeps();
         if (!deps) return;
         await runCompletarTrabajoSoloEvidenciasFlow(deps);
+        const queue = mediaQueues.getLatestQueueItems();
+        if (
+          !puedePedirCierreAutomatico({
+            huboSeleccionEnEstaVisita: visitaTuvoSeleccionRef.current,
+            queue,
+          })
+        ) {
+          endCargaVisual();
+        }
         const estado = await aplicarCierreAutomatico();
         if (estado === "cerrado") {
           finishCompletarTrabajoFotosSuccess();
         }
       } finally {
+        endCargaVisual();
         setSaving(false);
       }
       return;
@@ -1573,6 +1653,7 @@ export function CompletarTrabajoModal({
         setFieldErrors(nextFe);
         if (generalMessage) feedback[severity](generalMessage);
       } finally {
+        endCargaVisual();
         setSaving(false);
       }
       return;
@@ -1617,6 +1698,7 @@ export function CompletarTrabajoModal({
           setFieldErrors(nextFe);
           if (generalMessage) feedback[severity](generalMessage);
         } finally {
+          endCargaVisual();
           setSaving(false);
         }
         return;
@@ -1800,6 +1882,7 @@ export function CompletarTrabajoModal({
       setFieldErrors(nextFe);
       if (generalMessage) feedback[severity](generalMessage);
     } finally {
+      endCargaVisual();
       setSaving(false);
     }
   };
@@ -1843,18 +1926,25 @@ export function CompletarTrabajoModal({
             soloEvidenciasUi && !seleccionActualIncompleta && !mediaQueues.session.active
           }
           saveLabel={
-            soloEvidenciasUi
-              ? seleccionActualIncompleta
-                ? "CONTINUAR SUBIDA"
-                : "SUBIR FOTOS PENDIENTES"
-              : saving && !mediaQueues.session.active
-                ? "Guardando trabajo…"
-                : mediaQueues.hasPendingUpload
-                  ? "Guardar trabajo y subir fotos"
-                  : "Guardar trabajo"
+            presentacionCarga.aviso === "confirmando"
+              ? "Confirmando…"
+              : presentacionCarga.ocultarModoPendiente &&
+                  (mediaSessionActive || presentacionCarga.aviso === "subiendo")
+                ? "Subiendo fotos…"
+                : soloEvidenciasUi
+                  ? seleccionActualIncompleta
+                    ? "CONTINUAR SUBIDA"
+                    : "SUBIR FOTOS PENDIENTES"
+                  : saving && !mediaQueues.session.active
+                    ? "Guardando trabajo…"
+                    : mediaQueues.hasPendingUpload
+                      ? "Guardar trabajo y subir fotos"
+                      : "Guardar trabajo"
           }
           extraActions={
-            soloEvidenciasUi && !mediaQueues.session.active ? (
+            soloEvidenciasUi &&
+            !mediaQueues.session.active &&
+            !presentacionCarga.ocultarModoPendiente ? (
               <AppButton
                 dsVariant="ghost"
                 dsSize="sm"
@@ -1871,8 +1961,13 @@ export function CompletarTrabajoModal({
       <Stack spacing={DOC_MODAL_BLOCK_STACK_SPACING} ref={scrollContainerRef}>
       <MediaUploadProgress
         ref={mediaUploadProgressPanelRef}
-        open={mediaProgressVisible}
+        open={
+          mediaProgressVisible ||
+          presentacionCarga.confirmar ||
+          presentacionCarga.aviso === "subiendo"
+        }
         sessionActive={mediaSessionActive}
+        confirming={presentacionCarga.confirmar}
         globalPct={mediaQueues.session.globalPct}
         items={mediaProgressItems}
         counterSuffix=" de esta selección"
@@ -2762,7 +2857,13 @@ export function CompletarTrabajoModal({
       )}
       </>
       )}
-      <CompletarBloque title={soloEvidenciasUi ? "Fotos pendientes" : "Archivos del trabajo"}>
+      <CompletarBloque
+        title={
+          soloEvidenciasUi && !presentacionCarga.ocultarModoPendiente
+            ? "Fotos pendientes"
+            : "Archivos del trabajo"
+        }
+      >
         <MediaUploadPanelErrorBoundary
           resetKey={openedRutaItemId ?? "none"}
           rutaItemId={openedRutaItemId}
@@ -2780,7 +2881,10 @@ export function CompletarTrabajoModal({
               terminó bien.
             </Alert>
           ) : null}
-          {soloEvidenciasUi && !readyArchivos.loading && !readyArchivos.error ? (
+          {soloEvidenciasUi &&
+          !presentacionCarga.ocultarModoPendiente &&
+          !readyArchivos.loading &&
+          !readyArchivos.error ? (
             <Alert severity="info" sx={completarAlertSx}>
               Las miniaturas son fotos ya guardadas; no hace falta volver a elegirlas. Si recargaste, volvé a
               seleccionar solo las que no aparecen. No podemos saber cuántas faltaban de tu selección.
