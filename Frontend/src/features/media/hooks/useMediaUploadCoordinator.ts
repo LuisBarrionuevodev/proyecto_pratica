@@ -372,6 +372,11 @@ export function useCompletarTrabajoMediaQueues(rutaItemId: number | null | undef
     clearReadyFromQueueForRutaItem(activeId);
   }, [activeId]);
 
+  const getLatestQueueItems = useCallback((): MediaQueuedFile[] => {
+    if (activeId == null) return [];
+    return getRutaItemMediaUploadSnapshot(activeId).items;
+  }, [activeId]);
+
   const addFotoActaFiles = useCallback(
     (files: FileList | File[], serverCount = 0) =>
       addFiles(MEDIA_CATEGORIA_FOTO_ACTA, files, serverCount),
@@ -416,6 +421,7 @@ export function useCompletarTrabajoMediaQueues(rutaItemId: number | null | undef
       pauseActiveUpload,
       syncQueueItems,
       clearUploadedFromQueue,
+      getLatestQueueItems,
       session: snapshot.session,
       allItems: snapshot.items,
     }),
@@ -427,6 +433,7 @@ export function useCompletarTrabajoMediaQueues(rutaItemId: number | null | undef
       clearForActiveRutaItem,
       pauseActiveUpload,
       clearUploadedFromQueue,
+      getLatestQueueItems,
       syncQueueItems,
       fotoActaItems,
       fotoDocItems,

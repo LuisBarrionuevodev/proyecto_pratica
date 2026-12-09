@@ -210,4 +210,28 @@ describe("rutaItemMediaUploadStore", () => {
     expect(snap2.items[0]?.errorMessage).toBe(MEDIA_UPLOAD_INTERRUPTED_MESSAGE);
     expect(getRutaItemMediaUploadSnapshot(1).items[0]?.phase).toBe("ready");
   });
+
+  it("tras uploadAll la cola viva y la sesión quedan iguales", async () => {
+    addFilesForRutaItem(1, MEDIA_CATEGORIA_FOTO_ACTA, [fakeFile("reintento.jpg")], 0);
+    const antesDelClic = getRutaItemMediaUploadSnapshot(1).items.map((x) => ({ ...x }));
+    await uploadAllForRutaItem(1, 1);
+    const viva = getRutaItemMediaUploadSnapshot(1);
+    expect(viva.items[0]?.phase).toBe("ready");
+    expect(viva.session.items[0]?.phase).toBe("ready");
+    expect(antesDelClic[0]?.phase).toBe("pending");
+    replaceQueueItemsForRutaItem(1, viva.items);
+    const coherente = getRutaItemMediaUploadSnapshot(1);
+    expect(coherente.items[0]?.phase).toBe("ready");
+    expect(coherente.session.items[0]?.phase).toBe("ready");
+    expect(coherente.session.active).toBe(false);
+  });
+
+  it("dos sesiones: terminar una cola no cambia la otra", async () => {
+    addFilesForRutaItem(1, MEDIA_CATEGORIA_FOTO_ACTA, [fakeFile("a.jpg")], 0);
+    addFilesForRutaItem(2, MEDIA_CATEGORIA_FOTO_ACTA, [fakeFile("b.jpg")], 0);
+    await uploadAllForRutaItem(1, 1);
+    expect(getRutaItemMediaUploadSnapshot(1).items[0]?.phase).toBe("ready");
+    expect(getRutaItemMediaUploadSnapshot(2).items[0]?.phase).toBe("pending");
+    expect(getRutaItemMediaUploadSnapshot(2).uploadableCount).toBe(1);
+  });
 });

@@ -175,6 +175,10 @@ export function cancelUploadForRutaItem(rutaItemId: number): void {
   notifyStoreChange(b);
 }
 
+function mirrorQueueOntoSession(b: RutaItemUploadBucket): void {
+  b.session = { ...b.session, items: [...b.items] };
+}
+
 /** Quita ítems READY de la cola (misma semántica que Mis trabajos tras guardado exitoso). */
 export function clearReadyFromQueueForRutaItem(rutaItemId: number): void {
   const b = buckets.get(rutaItemId);
@@ -184,7 +188,7 @@ export function clearReadyFromQueueForRutaItem(rutaItemId: number): void {
     return x.phase !== "ready";
   });
   if (b.session.active) {
-    b.session = { ...b.session, items: [...b.items] };
+    mirrorQueueOntoSession(b);
   }
   notifyStoreChange(b);
 }
@@ -194,9 +198,7 @@ export function replaceQueueItemsForRutaItem(rutaItemId: number, items: MediaQue
   const b = buckets.get(rutaItemId);
   if (!b) return;
   b.items = items;
-  if (b.session.active) {
-    b.session = { ...b.session, items: [...items] };
-  }
+  mirrorQueueOntoSession(b);
   notifyStoreChange(b);
 }
 

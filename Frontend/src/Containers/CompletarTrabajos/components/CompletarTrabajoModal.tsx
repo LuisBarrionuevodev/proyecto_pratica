@@ -78,6 +78,7 @@ import {
   completarTrabajoPendienteCompartidoAbierto,
   tryRecoverCompletarTrabajoTrasErrorRed,
 } from "../utils/completarTrabajoPostErrorRecovery";
+import { describirResultadoSeleccionCompletar } from "../utils/completarTrabajoSeleccionMediaNotice";
 import { newCompletarTrabajoCierreIdempotencyKey } from "../utils/completarTrabajoCierreIdempotency";
 import type { MediaQuotaAddResult } from "../utils/completarTrabajoMediaQuota";
 import { emitGestionNotificacionReinspeccionRefresh } from "../../GestionNotificacion/gestionNotificacionReinspeccionRefresh";
@@ -162,11 +163,11 @@ import { notifyCompletarTrabajoPendientesRefresh } from "../utils/completarTraba
 import { notifyMediaUploadSessionSettled } from "../../../features/media/utils/mediaUploadSessionNotify";
 import {
   applyCompletarTrabajoRecoveredUploadSuccess,
-  COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE,
   COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE,
   runCompletarTrabajoSoloEvidenciasFlow,
 } from "../utils/completarTrabajoRecoveredUploadFinal";
 import { isLocalCompletarTrabajoMediaQueueFinished } from "../utils/completarTrabajoEvidenciasConfirm";
+import { hasIncompleteUploadInQueue } from "../../../features/media/utils/actuacionManualMediaSave";
 import { waitForCompletarTrabajoEvidenciasBackendSync } from "../utils/completarTrabajoMediaPostUploadSync";
 import { patchRowSinEvidenciasPendientes } from "../utils/completarTrabajoRecoveredUploadFinal";
 import {
@@ -578,9 +579,12 @@ export function CompletarTrabajoModal({
   const openedRutaItemId =
     open && mediaAnchorRow != null ? mediaAnchorRow.ruta_item_id ?? null : null;
   const mediaQueues = useCompletarTrabajoMediaQueues(openedRutaItemId);
-  const mediaProgressItems =
-    mediaQueues.session.items.length > 0 ? mediaQueues.session.items : mediaQueues.allItems;
   const mediaSessionActive = mediaQueues.session.active;
+  const mediaProgressItems = mediaSessionActive
+    ? mediaQueues.session.items.length > 0
+      ? mediaQueues.session.items
+      : mediaQueues.allItems
+    : mediaQueues.allItems;
   const { visible: mediaProgressVisible, clearHold: clearMediaUploadPanelHold } =
     useMediaUploadPanelHold(mediaSessionActive, mediaProgressItems);
   const autoCloseAfterUploadRef = useRef<number | null>(null);
@@ -860,6 +864,7 @@ export function CompletarTrabajoModal({
   const esNoPermiteInspeccion = esNoPermiteInspeccionContraproducencia(contraproducencia);
   const displayRow = resolvedRow ?? row;
   const soloEvidenciasUi = isCompletarTrabajoSoloFotosMode(uiPolicy, resolvedRow);
+  const seleccionActualIncompleta = hasIncompleteUploadInQueue(mediaQueues.allItems);
 
   const notifyMediaQuotaAdd = useCallback(
     (result: MediaQuotaAddResult) => {
@@ -1154,7 +1159,7 @@ export function CompletarTrabajoModal({
     return {
       rutaItemId: resolvedRow.ruta_item_id,
       uploadAll: mediaQueues.uploadAll,
-      getQueueItems: () => mediaQueues.allItems,
+      getQueueItems: () => mediaQueues.getLatestQueueItems(),
       applyQueueItems: mediaQueues.syncQueueItems,
       clearUploadedFromQueue: mediaQueues.clearUploadedFromQueue,
       reloadServer: async () => {
@@ -1466,24 +1471,31 @@ export function CompletarTrabajoModal({
               applyRecoveryDetalle(det);
               mediaQueues.clearUploadedFromQueue();
               notifyMediaUploadSessionSettled();
-              const totalPend = det.row.media_resumen?.evidencias_pendientes_total ?? 0;
-              if (completarTrabajoPendienteCompartidoAbierto(det) && totalPend === 0) {
-                feedback.info(COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE);
-                return;
-              }
-              feedback.info(
-                "El trabajo está guardado. Algunas fotos no se subieron; reintentá las que faltan."
-              );
+              const totalPend = det.row.media_resumen?.evidencias_pendientes_total;
+              const notice = describirResultadoSeleccionCompletar({
+                queue: mediaQueues.getLatestQueueItems(),
+                serverPendingTotal: typeof totalPend === "number" ? totalPend : null,
+                sharedPendingOpen: completarTrabajoPendienteCompartidoAbierto(det),
+              });
+              feedback.info(notice.message);
             },
             onNoGuardado: () => {
               feedback.warning(
-                "No se pudieron subir todas las fotos. Reintentá cuando tengas mejor conexión."
+                describirResultadoSeleccionCompletar({
+                  queue: mediaQueues.getLatestQueueItems(),
+                  serverPendingTotal: null,
+                  sharedPendingOpen: false,
+                }).message
               );
             },
           });
           if (!recovered) {
             feedback.warning(
-              "No se pudieron subir todas las fotos. Reintentá cuando tengas mejor conexión."
+              describirResultadoSeleccionCompletar({
+                queue: mediaQueues.getLatestQueueItems(),
+                serverPendingTotal: null,
+                sharedPendingOpen: false,
+              }).message
             );
           }
         }
@@ -1812,7 +1824,8 @@ export function CompletarTrabajoModal({
             if (
               soloEvidenciasUi ||
               mediaQueues.hasPendingUpload ||
-              mediaQueues.hasRetryableUpload
+              mediaQueues.hasRetryableUpload ||
+              seleccionActualIncompleta
             ) {
               scrollToMediaUploadPanel();
             }
@@ -1820,13 +1833,11 @@ export function CompletarTrabajoModal({
           }}
           loading={saving || finalizingPorAhora}
           saveDisabled={
-            soloEvidenciasUi &&
-            (mediaQueues.uploadableCount ?? 0) <= 0 &&
-            !mediaQueues.session.active
+            soloEvidenciasUi && !seleccionActualIncompleta && !mediaQueues.session.active
           }
           saveLabel={
             soloEvidenciasUi
-              ? mediaQueues.hasRetryableUpload || (mediaQueues.uploadableCount ?? 0) > 0
+              ? seleccionActualIncompleta
                 ? "CONTINUAR SUBIDA"
                 : "SUBIR FOTOS PENDIENTES"
               : saving && !mediaQueues.session.active
@@ -1857,6 +1868,7 @@ export function CompletarTrabajoModal({
         sessionActive={mediaSessionActive}
         globalPct={mediaQueues.session.globalPct}
         items={mediaProgressItems}
+        counterSuffix=" de esta selección"
       />
       {row && detalleLoading && !resolvedRow && (
         <Box sx={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 2 }}>

@@ -14,9 +14,7 @@ import {
 export const COMPLETAR_TRABAJO_FOTOS_SUCCESS_MESSAGE =
   "Trabajo y fotos subidos correctamente.";
 
-/** Cola local lista; el pendiente compartido sigue hasta Finalizar por ahora. */
-export const COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE =
-  "Las fotos de esta sesión se guardaron. El trabajo sigue en pendientes hasta que pulses Finalizar por ahora.";
+export { COMPLETAR_TRABAJO_FOTOS_GUARDADAS_PENDIENTE_ABIERTO_MESSAGE } from "./completarTrabajoSeleccionMediaNotice";
 
 export type CompletarTrabajoSoloEvidenciasMediaUploadDeps = {
   rutaItemId: number;

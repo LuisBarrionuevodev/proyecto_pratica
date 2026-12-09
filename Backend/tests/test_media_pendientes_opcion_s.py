@@ -119,6 +119,45 @@ def test_finalizar_cierra_pendiente_y_conserva_ready(app, client, scope_fixture)
     assert count == 0
 
 
+def test_pending_anterior_no_lo_cierra_otro_ready(app, client, scope_fixture) -> None:
+    """Un READY nuevo no confirma ni borra un PENDING de un intento anterior."""
+    from tests.test_media_storage_v1_1_0 import pdf_bytes_variant, pdf_sha_variant
+
+    d = scope_fixture
+    item: RutaItem = d["item_a"]
+    ruta = _publish_finalizado_con_pendiente(item, d["act_a"].id)
+    otro = pdf_bytes_variant(2)
+    pending = _create_intent(
+        client,
+        item.id,
+        d["user_a"].id,
+        filename="anterior.pdf",
+        byte_size=len(otro),
+        sha256=pdf_sha_variant(2),
+    )
+    assert pending.status_code == 201
+    pending_id = int(pending.get_json()["archivo_id"])
+
+    ready_intent = _create_intent(client, item.id, d["user_a"].id, filename="esta-seleccion.pdf")
+    assert ready_intent.status_code == 201
+    ready = _simulate_upload_and_complete(client, d["user_a"].id, ready_intent)
+
+    assert db.session.get(Archivo, pending_id).status == "PENDING"
+    assert db.session.get(Archivo, int(ready["archivo_id"])).status == "READY"
+    fresh = db.session.get(RutaItem, item.id)
+    assert fresh is not None
+    assert fresh.evidencias_pendientes_abiertas is True
+    resumen = build_media_resumen_ruta_item(int(item.id))
+    assert resumen["evidencias_pendientes_total"] == 1
+    rows, _meta = list_completar_trabajo_pendientes(
+        fecha=ruta.fecha,
+        page=1,
+        per_page=50,
+        inspector_id_effective=d["ins_a"].id,
+    )
+    assert item.id in {int(r["ruta_item_id"]) for r in rows}
+
+
 def test_complete_service_no_invoca_maybe_clear() -> None:
     from pathlib import Path
 

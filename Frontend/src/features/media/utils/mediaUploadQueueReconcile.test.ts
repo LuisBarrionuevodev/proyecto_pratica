@@ -45,6 +45,15 @@ describe("mediaUploadQueueReconcile (MEDIA.2E.1B)", () => {
     expect(rows[0]?.errorMessage).toBeNull();
   });
 
+  it("complete con respuesta perdida no marca READY si el listado no lo trae", () => {
+    const rows = reconcileQueueItemsWithServerArchivos(
+      [item({ phase: "error", archivoId: 9, errorMessage: "Network Error" })],
+      { foto_acta: [], foto_documentacion_local: [], foto_inspeccion: [] }
+    );
+    expect(rows[0]?.phase).toBe("error");
+    expect(rows[0]?.archivoId).toBe(9);
+  });
+
   it("reconcilia tras error con archivoId del intent", async () => {
     const fetch = vi.fn().mockResolvedValue({
       foto_acta: [

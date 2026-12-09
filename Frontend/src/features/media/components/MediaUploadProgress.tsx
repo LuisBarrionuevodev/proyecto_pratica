@@ -13,6 +13,8 @@ type Props = {
   globalPct: number;
   items: MediaQueuedFile[];
   onRetry?: (localId: string) => void;
+  /** Completar trabajo: el contador es de la selección actual, no del trabajo entero. */
+  counterSuffix?: string;
 };
 
 function countProgress(items: MediaQueuedFile[]): { done: number; total: number; current: number } {
@@ -30,7 +32,7 @@ function countProgress(items: MediaQueuedFile[]): { done: number; total: number;
  * El contador N/Total es la fuente de verdad visual; la barra refleja archivos completados.
  */
 export const MediaUploadProgress = forwardRef<HTMLElement, Props>(function MediaUploadProgress(
-  { open, sessionActive, globalPct, items, onRetry },
+  { open, sessionActive, globalPct, items, onRetry, counterSuffix = "" },
   ref
 ) {
   const { mode, colors } = useDigitalizaTheme();
@@ -49,24 +51,24 @@ export const MediaUploadProgress = forwardRef<HTMLElement, Props>(function Media
   const errorColor = "#d32f2f";
 
   let headline = "Subiendo fotos";
-  let counterLine = `${current} / ${total}`;
+  let counterLine = `${current} / ${total}${counterSuffix}`;
   let preparandoLine: string | null = null;
   let detailLine = `Se guardaron ${done} fotos. Cargando la foto ${Math.min(done + 1, total)}…`;
   let warningLine: string | null = "No cierres esta pantalla.";
 
   if (phase === "success") {
     headline = "Fotos cargadas correctamente";
-    counterLine = `${done} / ${total} · Carga finalizada`;
+    counterLine = `${done} / ${total}${counterSuffix} · Carga finalizada`;
     detailLine = "";
     warningLine = null;
   } else if (phase === "interrupted") {
     headline = "Carga interrumpida";
-    counterLine = `${done} / ${total}`;
+    counterLine = `${done} / ${total}${counterSuffix}`;
     detailLine =
       "Se guardaron las fotos anteriores. Podés continuar cuando vuelva la conexión.";
     warningLine = null;
   } else if (phase === "uploading" && done === 0 && !inFlight) {
-    counterLine = `0 / ${total}`;
+    counterLine = `0 / ${total}${counterSuffix}`;
     preparandoLine = "Preparando carga…";
     detailLine = "Se guardaron 0 fotos. Iniciando la foto 1…";
   } else if (done === 0 && current <= 1) {
