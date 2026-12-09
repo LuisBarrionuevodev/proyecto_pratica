@@ -4,13 +4,18 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.database import db
 from app.domains.actuaciones.services.completar_trabajo_ruta_item_access import (
     assert_current_user_can_access_ruta_item,
 )
-from app.domains.media.constants import STORAGE_PROVIDER_RAILWAY
+from app.domains.media.constants import (
+    STORAGE_PROVIDER_RAILWAY,
+    UPLOAD_ORIGIN_COMPLETAR_TRABAJO,
+)
 from app.domains.media.errors import (
     MEDIA_QUOTA_EXCEEDED,
     MEDIA_STATE_INVALID,
@@ -188,6 +193,39 @@ def _try_resolve_existing_upload_intent(
     return None
 
 
+def _reabrir_marca_si_intento_completar_pendiente(ruta_item_id: int, origin: str) -> bool:
+    """
+    Vuelve a abrir el pendiente compartido si el intento es de Completar trabajo y no hubo Finalizar por ahora.
+
+    Parámetros:
+        ruta_item_id: ítem ya bloqueado en la transacción.
+        origin: origen normalizado del intento.
+
+    Retorno:
+        True si la marca pasó de cerrada a abierta.
+
+    No hace commit. No reabre si ``fotos_pendientes_cerradas_at`` está definido.
+    """
+    if origin != UPLOAD_ORIGIN_COMPLETAR_TRABAJO:
+        return False
+    # Lectura actual: el control de acceso pudo cargar la fila antes de esperar el candado.
+    row = db.session.execute(
+        text(
+            "SELECT evidencias_pendientes_abiertas, fotos_pendientes_cerradas_at "
+            "FROM ruta_item WHERE id = :id FOR UPDATE"
+        ),
+        {"id": int(ruta_item_id)},
+    ).one()
+    if row.fotos_pendientes_cerradas_at is not None or bool(row.evidencias_pendientes_abiertas):
+        return False
+    item = db.session.get(RutaItem, int(ruta_item_id))
+    if item is None:
+        return False
+    item.evidencias_pendientes_abiertas = True
+    flag_modified(item, "evidencias_pendientes_abiertas")
+    return True
+
+
 def _persist_new_upload_intent(
     *,
     ruta_item_id: int,
@@ -228,6 +266,7 @@ def _persist_new_upload_intent(
     db.session.flush()
 
     origin = normalize_upload_origin_for_create(getattr(body, "upload_origin", None))
+    _reabrir_marca_si_intento_completar_pendiente(int(ruta_item_id), origin)
     link = RutaItemArchivo(
         ruta_item_id=int(ruta_item_id),
         archivo_id=int(arch.id),
@@ -298,7 +337,7 @@ def crear_upload_intent(
         )
 
     sha = body.sha256.lower()
-    db.session.query(RutaItem).filter(RutaItem.id == int(ruta_item_id)).with_for_update().one()
+    db.session.query(RutaItem).filter(RutaItem.id == int(ruta_item_id)).with_for_update().populate_existing().one()
 
     storage = MediaStorageService()
     resolved = _try_resolve_existing_upload_intent(
@@ -308,6 +347,10 @@ def crear_upload_intent(
         storage=storage,
     )
     if resolved is not None:
+        if resolved.status == "PENDING":
+            origin = normalize_upload_origin_for_create(getattr(body, "upload_origin", None))
+            if _reabrir_marca_si_intento_completar_pendiente(int(ruta_item_id), origin):
+                db.session.commit()
         return resolved
 
     try:
@@ -325,7 +368,7 @@ def crear_upload_intent(
             raise
         if _retry_after_sha_conflict:
             raise
-        db.session.query(RutaItem).filter(RutaItem.id == int(ruta_item_id)).with_for_update().one()
+        db.session.query(RutaItem).filter(RutaItem.id == int(ruta_item_id)).with_for_update().populate_existing().one()
         resolved = _try_resolve_existing_upload_intent(
             ruta_item_id=ruta_item_id,
             categoria=body.categoria,
@@ -333,6 +376,10 @@ def crear_upload_intent(
             storage=storage,
         )
         if resolved is not None:
+            if resolved.status == "PENDING":
+                origin = normalize_upload_origin_for_create(getattr(body, "upload_origin", None))
+                if _reabrir_marca_si_intento_completar_pendiente(int(ruta_item_id), origin):
+                    db.session.commit()
             return resolved
         return crear_upload_intent(
             ruta_item_id=ruta_item_id,

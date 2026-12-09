@@ -409,10 +409,11 @@ describe("CompletarTrabajoModal", () => {
   it("opción S: no cierra el pendiente compartido por sync de READY", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const src = readFileSync(join(here, "CompletarTrabajoModal.tsx"), "utf8");
-    expect(src).toContain("describirResultadoSeleccionCompletar");
+    expect(src).toContain("confirmarCierreAutomaticoTrasSeleccion");
+    expect(src).toContain("visitaTuvoSeleccionRef");
     expect(src).toContain("getLatestQueueItems");
     expect(src).toContain("de esta selección");
-    expect(src).toContain("completarTrabajoPendienteCompartidoAbierto");
+    expect(src).toContain("postCerrarEvidenciasConfirmadas");
     expect(src).toContain("notifyMediaUploadSessionSettled");
   });
 

@@ -74,11 +74,13 @@ import {
   runCompletarTrabajoFinalizeFlow,
   type CompletarTrabajoFinalizeFlowOutcome,
 } from "../utils/completarTrabajoFinalizeFlow";
+import { tryRecoverCompletarTrabajoTrasErrorRed } from "../utils/completarTrabajoPostErrorRecovery";
 import {
-  completarTrabajoPendienteCompartidoAbierto,
-  tryRecoverCompletarTrabajoTrasErrorRed,
-} from "../utils/completarTrabajoPostErrorRecovery";
-import { describirResultadoSeleccionCompletar } from "../utils/completarTrabajoSeleccionMediaNotice";
+  confirmarCierreAutomaticoTrasSeleccion,
+  puedePedirCierreAutomatico,
+  type CierreAutomaticoEstado,
+} from "../utils/completarTrabajoCierreAutomatico";
+import { getRutaItemMediaUploadSnapshot } from "../../../features/media/rutaItemMediaUploadStore";
 import { newCompletarTrabajoCierreIdempotencyKey } from "../utils/completarTrabajoCierreIdempotency";
 import type { MediaQuotaAddResult } from "../utils/completarTrabajoMediaQuota";
 import { emitGestionNotificacionReinspeccionRefresh } from "../../GestionNotificacion/gestionNotificacionReinspeccionRefresh";
@@ -158,7 +160,6 @@ import { useRutaItemReadyArchivos } from "../../../features/media/hooks/useRutaI
 import { useMediaUploadPanelHold } from "../../../features/media/hooks/useMediaUploadPanelHold";
 import { useScrollMediaUploadPanelOnUploadStart } from "../../../features/media/hooks/useScrollMediaUploadPanelOnUploadStart";
 import { scheduleScrollMediaUploadPanelIntoView } from "../../../features/media/utils/scrollMediaUploadPanelIntoView";
-import { shouldCloseCompletarTrabajoAfterSoloEvidenciasUpload } from "../utils/completarTrabajoSoloEvidenciasMediaUpload";
 import { notifyCompletarTrabajoPendientesRefresh } from "../utils/completarTrabajoPendientesRefresh";
 import { notifyMediaUploadSessionSettled } from "../../../features/media/utils/mediaUploadSessionNotify";
 import {
@@ -177,7 +178,7 @@ import {
 import { MediaUploadProgress } from "../../../features/media/components/MediaUploadProgress";
 import { MediaUploadSection } from "../../../features/media/components/MediaUploadSection";
 import { MediaUploadPanelErrorBoundary } from "../../../features/media/components/MediaUploadPanelErrorBoundary";
-import { postFinalizarFotosPorAhora } from "../../../api/mediaApi";
+import { postCerrarEvidenciasConfirmadas, postFinalizarFotosPorAhora } from "../../../api/mediaApi";
 import { ConfirmDialog } from "../../../ui";
 import { safeFilesFromFileList } from "../../../features/media/utils/safeFileSelection";
 import type { MediaArchivoListItem, RutaItemArchivosListResponse } from "../../../features/media/mediaTypes";
@@ -588,6 +589,8 @@ export function CompletarTrabajoModal({
   const { visible: mediaProgressVisible, clearHold: clearMediaUploadPanelHold } =
     useMediaUploadPanelHold(mediaSessionActive, mediaProgressItems);
   const autoCloseAfterUploadRef = useRef<number | null>(null);
+  const visitaTuvoSeleccionRef = useRef(false);
+  const ultimoCierreAutomaticoRef = useRef<CierreAutomaticoEstado>("no_aplica");
   const mediaUploadProgressPanelRef = useRef<HTMLElement | null>(null);
   const scrollToMediaUploadPanel = useCallback(() => {
     scheduleScrollMediaUploadPanelIntoView(
@@ -920,6 +923,7 @@ export function CompletarTrabajoModal({
         setMediaSelectionError(null);
         setEmptyQueueHint(null);
         const result = addFn(fileList, serverReadyForCategoria(serverKey));
+        if (result.added > 0) visitaTuvoSeleccionRef.current = true;
         notifyMediaQuotaAdd(result);
       } catch (err) {
         console.error("Error al seleccionar fotos:", err);
@@ -1170,6 +1174,7 @@ export function CompletarTrabajoModal({
 
   const finishCompletarTrabajoFotosSuccess = useCallback(() => {
     if (!resolvedRow) return;
+    notifyMediaUploadSessionSettled();
     applyCompletarTrabajoRecoveredUploadSuccess(resolvedRow.ruta_item_id, {
       clearTransientErrors: () => {
         setEmptyQueueHint(null);
@@ -1199,14 +1204,54 @@ export function CompletarTrabajoModal({
     resolvedRow,
   ]);
 
+  const aplicarCierreAutomatico = useCallback(async (): Promise<CierreAutomaticoEstado> => {
+    if (!resolvedRow) return "no_aplica";
+    const queue = mediaQueues.getLatestQueueItems();
+    const estado = await confirmarCierreAutomaticoTrasSeleccion({
+      rutaItemId: resolvedRow.ruta_item_id,
+      huboSeleccionEnEstaVisita: visitaTuvoSeleccionRef.current,
+      queue,
+      postCerrar: postCerrarEvidenciasConfirmadas,
+    });
+    ultimoCierreAutomaticoRef.current = estado;
+    if (estado === "rechazado_pending") {
+      feedback.info(
+        "Esta selección no cierra el pendiente: el servidor todavía tiene un archivo iniciado y no confirmado."
+      );
+    } else if (estado === "no_confirmado") {
+      feedback.warning(
+        "No se confirmó el cierre en el servidor. No se anuncia éxito. Reintentá para consultar de nuevo."
+      );
+    } else if (!visitaTuvoSeleccionRef.current && queue.length === 0) {
+      setEmptyQueueHint(
+        "Seleccioná las fotos que faltan. Si ya no necesitás subir más, usá Finalizar por ahora."
+      );
+    } else if (!puedePedirCierreAutomatico({ huboSeleccionEnEstaVisita: true, queue })) {
+      feedback.info(
+        "Algunas fotos de esta selección no se confirmaron. Si das por suficientes las que ya se guardaron, usá Finalizar por ahora."
+      );
+    }
+    return estado;
+  }, [feedback, mediaQueues, resolvedRow]);
+
   const uploadMediaAfterCierre = useCallback(async (): Promise<boolean> => {
     if (!resolvedRow || !mediaQueues.hasPendingUpload) return true;
+    if (mediaQueues.getLatestQueueItems().length > 0) {
+      visitaTuvoSeleccionRef.current = true;
+    }
     const deps = completarTrabajoMediaSaveDeps();
     if (!deps) return false;
     scrollToMediaUploadPanel();
-    const result = await runCompletarTrabajoSoloEvidenciasFlow(deps);
-    return result.outcome === "success";
-  }, [completarTrabajoMediaSaveDeps, mediaQueues.hasPendingUpload, resolvedRow, scrollToMediaUploadPanel]);
+    await runCompletarTrabajoSoloEvidenciasFlow(deps);
+    const estado = await aplicarCierreAutomatico();
+    return estado === "cerrado";
+  }, [
+    aplicarCierreAutomatico,
+    completarTrabajoMediaSaveDeps,
+    mediaQueues,
+    resolvedRow,
+    scrollToMediaUploadPanel,
+  ]);
 
   useEffect(() => {
     if (!open) {
@@ -1214,6 +1259,16 @@ export function CompletarTrabajoModal({
       setUploadExitConfirmOpen(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || openedRutaItemId == null) {
+      visitaTuvoSeleccionRef.current = false;
+      ultimoCierreAutomaticoRef.current = "no_aplica";
+      return;
+    }
+    visitaTuvoSeleccionRef.current =
+      getRutaItemMediaUploadSnapshot(openedRutaItemId).items.length > 0;
+  }, [open, openedRutaItemId]);
 
   useEffect(() => {
     if (!open || !soloEvidenciasUi || mediaSessionActive || saving || !resolvedRow) return;
@@ -1356,22 +1411,10 @@ export function CompletarTrabajoModal({
         emitGestionNotificacionReinspeccionRefresh();
       }
       if (flow === "success_evidencias_pendientes") {
-        void (async () => {
-          const sync = await waitForCompletarTrabajoEvidenciasBackendSync(rutaItemId);
-          if (sync.status === "completo") {
-            finishCompletarTrabajoFotosSuccess();
-            return;
-          }
-          if (sync.status === "error") {
-            feedback.warning(
-              "No se pudo sincronizar el estado de las fotos. Revisá tu conexión e intentá continuar la subida."
-            );
-            return;
-          }
-          feedback.info(
-            "Trabajo guardado. Sigue en pendientes de fotos hasta que pulses Finalizar por ahora."
-          );
-        })();
+        return;
+      }
+      if (ultimoCierreAutomaticoRef.current === "cerrado") {
+        finishCompletarTrabajoFotosSuccess();
         return;
       }
       feedback.success("Trabajo completado correctamente.");
@@ -1453,51 +1496,15 @@ export function CompletarTrabajoModal({
       setSaving(true);
       scrollToMediaUploadPanel();
       try {
+        if (mediaQueues.getLatestQueueItems().length > 0) {
+          visitaTuvoSeleccionRef.current = true;
+        }
         const deps = completarTrabajoMediaSaveDeps();
         if (!deps) return;
-        const result = await runCompletarTrabajoSoloEvidenciasFlow(deps);
-        if (result.outcome === "empty") {
-          setEmptyQueueHint("Seleccioná fotos para subir.");
-          return;
-        }
-        if (shouldCloseCompletarTrabajoAfterSoloEvidenciasUpload(result.outcome)) {
+        await runCompletarTrabajoSoloEvidenciasFlow(deps);
+        const estado = await aplicarCierreAutomatico();
+        if (estado === "cerrado") {
           finishCompletarTrabajoFotosSuccess();
-          return;
-        }
-        if (result.outcome === "partial") {
-          const recovered = await tryRecoverCompletarTrabajoTrasErrorRed(resolvedRow.ruta_item_id, {
-            onCompleto: () => finishCompletarTrabajoFotosSuccess(),
-            onGuardadoFotosPendientes: (det) => {
-              applyRecoveryDetalle(det);
-              mediaQueues.clearUploadedFromQueue();
-              notifyMediaUploadSessionSettled();
-              const totalPend = det.row.media_resumen?.evidencias_pendientes_total;
-              const notice = describirResultadoSeleccionCompletar({
-                queue: mediaQueues.getLatestQueueItems(),
-                serverPendingTotal: typeof totalPend === "number" ? totalPend : null,
-                sharedPendingOpen: completarTrabajoPendienteCompartidoAbierto(det),
-              });
-              feedback.info(notice.message);
-            },
-            onNoGuardado: () => {
-              feedback.warning(
-                describirResultadoSeleccionCompletar({
-                  queue: mediaQueues.getLatestQueueItems(),
-                  serverPendingTotal: null,
-                  sharedPendingOpen: false,
-                }).message
-              );
-            },
-          });
-          if (!recovered) {
-            feedback.warning(
-              describirResultadoSeleccionCompletar({
-                queue: mediaQueues.getLatestQueueItems(),
-                serverPendingTotal: null,
-                sharedPendingOpen: false,
-              }).message
-            );
-          }
         }
       } finally {
         setSaving(false);

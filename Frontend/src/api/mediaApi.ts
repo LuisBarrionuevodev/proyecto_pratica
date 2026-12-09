@@ -57,6 +57,18 @@ export async function deleteArchivo(archivoId: number): Promise<{ archivo_id: nu
   return data;
 }
 
+export async function postCerrarEvidenciasConfirmadas(rutaItemId: number): Promise<{
+  closed: boolean;
+  already_closed?: boolean;
+  explicit_finalize?: boolean;
+  pending_count?: number;
+}> {
+  const { data } = await apiClient.post(
+    `/ruta-items/${rutaItemId}/fotos/cerrar-evidencias-confirmadas`
+  );
+  return data;
+}
+
 export async function postFinalizarFotosPorAhora(rutaItemId: number): Promise<{
   ruta_item_id: number;
   fotos_pendientes_cerradas_at: string;

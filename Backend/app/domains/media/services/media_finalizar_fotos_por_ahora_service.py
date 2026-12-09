@@ -34,9 +34,16 @@ def finalizar_fotos_pendientes_por_ahora(ruta_item_id: int) -> dict:
         RutaItemAccessError: 401/403/404 scope.
         FinalizarFotosPorAhoraError: 422 si el trabajo no está cerrado (FINALIZADO).
     """
-    item = assert_current_user_can_access_ruta_item(
+    assert_current_user_can_access_ruta_item(
         int(ruta_item_id),
         allow_actuacion_assignment=True,
+    )
+    item = (
+        db.session.query(RutaItem)
+        .filter(RutaItem.id == int(ruta_item_id))
+        .with_for_update()
+        .populate_existing()
+        .one()
     )
     if item.estado_ruta_item != "FINALIZADO":
         raise FinalizarFotosPorAhoraError(
