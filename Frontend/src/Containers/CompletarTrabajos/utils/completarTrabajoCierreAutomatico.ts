@@ -36,6 +36,9 @@ export type CierreEvidenciasResultado = {
   alreadyClosed: boolean;
 };
 
+export const COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE =
+  "Las miniaturas son fotos ya guardadas; no hace falta volver a elegirlas. Si recargaste, volvé a seleccionar solo las que no aparecen. No podemos saber cuántas faltaban de tu selección.";
+
 export const COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE =
   "Hay una carga anterior que no se terminó de confirmar. No aparece en las miniaturas. Podés elegir otras fotos; si se guardan te vamos a preguntar si cerrás el pendiente.";
 
@@ -44,6 +47,25 @@ export const COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA =
 
 export const COMPLETAR_TRABAJO_CIERRE_EXPLICITO_AVISO_COMPARTIDO =
   "El aviso de fotos pendientes se cierra para el trabajo compartido. Las fotos ya guardadas se conservan. Si otra carga ya estaba en curso cuando viste esta pregunta, confirmar no la cancela ni espera: deja de listar el pendiente para todos.";
+
+/**
+ * Una sola burbuja con los textos previos. Sin carga anterior incierta, solo miniaturas.
+ */
+export function textoBurbujaFotosPendientesModal(input: {
+  mostrarMiniaturas: boolean;
+  hayCargaAnteriorIncierta: boolean;
+}): string | null {
+  const partes: string[] = [];
+  if (input.mostrarMiniaturas) partes.push(COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE);
+  if (input.hayCargaAnteriorIncierta) partes.push(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
+  if (partes.length === 0) return null;
+  return partes.join(" ");
+}
+
+/** Pregunta + aviso de trabajo compartido en un solo cuerpo. */
+export function textoDialogoCierreExplicitoFotos(): string {
+  return `${COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA} ${COMPLETAR_TRABAJO_CIERRE_EXPLICITO_AVISO_COMPARTIDO}`;
+}
 
 export const COMPLETAR_TRABAJO_CIERRE_STALE_MESSAGE =
   "La carga cambió mientras confirmabas. Revisá las fotos antes de cerrar.";

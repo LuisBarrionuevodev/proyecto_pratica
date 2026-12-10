@@ -420,8 +420,13 @@ describe("CompletarTrabajoModal", () => {
     expect(src).toContain("ocultarModoPendiente");
     expect(src).toContain("descartarCargaVisual");
     expect(src).toContain("puedeAnunciarExitoCargaFotos");
-    expect(src).toContain("COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE");
-    expect(src).toContain("COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA");
+    expect(src).toContain("textoBurbujaFotosPendientesModal");
+    expect(src).toContain("textoDialogoCierreExplicitoFotos");
+    expect(src).toContain("completarFotosPendientesBurbujaSx");
+    expect(src).toContain("column-reverse");
+    expect(src).not.toMatch(
+      /Las miniaturas son fotos ya guardadas[\s\S]{0,400}COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE/
+    );
     expect(src).toContain("COMPLETAR_TRABAJO_CIERRE_STALE_MESSAGE");
     expect(src).toContain("COMPLETAR_TRABAJO_CIERRE_YA_CERRADO_MESSAGE");
     expect(src).toContain("cierreExplicitoGenRef");

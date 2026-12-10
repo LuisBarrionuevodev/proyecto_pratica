@@ -76,9 +76,6 @@ import {
 } from "../utils/completarTrabajoFinalizeFlow";
 import { tryRecoverCompletarTrabajoTrasErrorRed } from "../utils/completarTrabajoPostErrorRecovery";
 import {
-  COMPLETAR_TRABAJO_CIERRE_EXPLICITO_AVISO_COMPARTIDO,
-  COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA,
-  COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE,
   COMPLETAR_TRABAJO_CIERRE_STALE_MESSAGE,
   COMPLETAR_TRABAJO_CIERRE_YA_CERRADO_MESSAGE,
   confirmarCierreAutomaticoTrasSeleccion,
@@ -86,6 +83,8 @@ import {
   decidirPasoCierreTrasSeleccion,
   huellaColaConfirmada,
   puedePedirCierreAutomatico,
+  textoBurbujaFotosPendientesModal,
+  textoDialogoCierreExplicitoFotos,
   type CierreAutomaticoEstado,
 } from "../utils/completarTrabajoCierreAutomatico";
 import { presentarCargaCompletarTrabajo, puedeAnunciarExitoCargaFotos } from "../utils/completarTrabajoCargaVisual";
@@ -233,6 +232,22 @@ const modalInsetPanelSx = {
 const completarAlertSx = {
   borderRadius: 2,
   "& .MuiAlert-message": { color: GLASS_COLORS.textPrimary, width: "100%" },
+} as const;
+
+const completarFotosPendientesBurbujaSx = {
+  ...completarAlertSx,
+  py: { xs: 0.75, sm: 1 },
+  px: { xs: 1, sm: 1.5 },
+  "& .MuiAlert-message": {
+    color: GLASS_COLORS.textPrimary,
+    width: "100%",
+    fontSize: { xs: "0.8125rem", sm: "0.875rem" },
+    lineHeight: 1.4,
+  },
+  "& .MuiAlert-icon": {
+    mr: { xs: 1, sm: 1.5 },
+    py: { xs: 0.5, sm: 0.75 },
+  },
 } as const;
 
 const modalToggleGroupSx = {
@@ -910,6 +925,15 @@ export function CompletarTrabajoModal({
     queueIncomplete: seleccionActualIncompleta,
     soloEvidencias: soloEvidenciasUi,
   });
+  const hayCargaAnteriorInciertaFotos =
+    (resolvedRow?.media_resumen?.evidencias_pendientes_total ?? 0) > 0;
+  const textoBurbujaFotosPendientes =
+    soloEvidenciasUi && !presentacionCarga.ocultarModoPendiente
+      ? textoBurbujaFotosPendientesModal({
+          mostrarMiniaturas: !readyArchivos.loading && !readyArchivos.error,
+          hayCargaAnteriorIncierta: hayCargaAnteriorInciertaFotos,
+        })
+      : null;
 
   const notifyMediaQuotaAdd = useCallback(
     (result: MediaQuotaAddResult) => {
@@ -2953,20 +2977,12 @@ export function CompletarTrabajoModal({
               terminó bien.
             </Alert>
           ) : null}
-          {soloEvidenciasUi &&
-          !presentacionCarga.ocultarModoPendiente &&
-          !readyArchivos.loading &&
-          !readyArchivos.error ? (
-            <Alert severity="info" sx={completarAlertSx}>
-              Las miniaturas son fotos ya guardadas; no hace falta volver a elegirlas. Si recargaste, volvé a
-              seleccionar solo las que no aparecen. No podemos saber cuántas faltaban de tu selección.
-            </Alert>
-          ) : null}
-          {soloEvidenciasUi &&
-          !presentacionCarga.ocultarModoPendiente &&
-          (resolvedRow?.media_resumen?.evidencias_pendientes_total ?? 0) > 0 ? (
-            <Alert severity="warning" sx={completarAlertSx}>
-              {COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE}
+          {textoBurbujaFotosPendientes ? (
+            <Alert
+              severity={hayCargaAnteriorInciertaFotos ? "warning" : "info"}
+              sx={completarFotosPendientesBurbujaSx}
+            >
+              {textoBurbujaFotosPendientes}
             </Alert>
           ) : null}
           {mediaSelectionError ? (
@@ -3102,10 +3118,23 @@ export function CompletarTrabajoModal({
       cancelLabel="Seguir revisando"
       confirmLabel="Cerrar pendiente"
       loading={cierreExplicitoLoading}
+      maxWidth="sm"
+      actionsSx={{
+        flexDirection: { xs: "column-reverse", sm: "row" },
+        alignItems: { xs: "stretch", sm: "center" },
+        "& > *": { width: { xs: "100%", sm: "auto" } },
+      }}
     >
-      <Typography variant="body2" component="div" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-        <span>{COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA}</span>
-        <span>{COMPLETAR_TRABAJO_CIERRE_EXPLICITO_AVISO_COMPARTIDO}</span>
+      <Typography
+        variant="body2"
+        sx={{
+          color: "rgba(255,255,255,0.85)",
+          fontFamily: FONT_FAMILY_UI,
+          fontSize: { xs: "0.8125rem", sm: "0.875rem" },
+          lineHeight: 1.45,
+        }}
+      >
+        {textoDialogoCierreExplicitoFotos()}
       </Typography>
     </ConfirmDialog>
     </>

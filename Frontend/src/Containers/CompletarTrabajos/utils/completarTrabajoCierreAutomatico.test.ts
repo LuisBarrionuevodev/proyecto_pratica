@@ -2,11 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 import { MEDIA_CATEGORIA_FOTO_ACTA } from "../../../features/media/mediaConstants";
 import type { MediaQueuedFile } from "../../../features/media/mediaTypes";
 import {
+  COMPLETAR_TRABAJO_CIERRE_EXPLICITO_AVISO_COMPARTIDO,
+  COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA,
+  COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE,
+  COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE,
   confirmarCierreAutomaticoTrasSeleccion,
   confirmarCierreExplicitoPeseACargaIncompleta,
   decidirPasoCierreTrasSeleccion,
   huellaColaConfirmada,
   puedePedirCierreAutomatico,
+  textoBurbujaFotosPendientesModal,
+  textoDialogoCierreExplicitoFotos,
 } from "./completarTrabajoCierreAutomatico";
 
 function queued(phase: MediaQueuedFile["phase"], archivoId: number | null = null): MediaQueuedFile {
@@ -36,6 +42,49 @@ function detalle(opts: { pending: number; abierto: boolean; gen?: number }) {
     ui_policy: { solo_evidencias_pendientes: opts.abierto },
   } as never;
 }
+
+describe("textos de fotos pendientes", () => {
+  it("sin carga anterior incierta, la burbuja es solo el aviso de miniaturas", () => {
+    const texto = textoBurbujaFotosPendientesModal({
+      mostrarMiniaturas: true,
+      hayCargaAnteriorIncierta: false,
+    });
+    expect(texto).toBe(COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE);
+    expect(texto).not.toContain(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
+  });
+
+  it("unifica miniaturas y carga anterior en una sola burbuja", () => {
+    const texto = textoBurbujaFotosPendientesModal({
+      mostrarMiniaturas: true,
+      hayCargaAnteriorIncierta: true,
+    });
+    expect(texto).toContain(COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE);
+    expect(texto).toContain(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
+    expect(texto?.startsWith(COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE)).toBe(true);
+  });
+
+  it("con galería cargando, solo el aviso de carga anterior si aplica", () => {
+    expect(
+      textoBurbujaFotosPendientesModal({
+        mostrarMiniaturas: false,
+        hayCargaAnteriorIncierta: true,
+      })
+    ).toBe(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
+    expect(
+      textoBurbujaFotosPendientesModal({
+        mostrarMiniaturas: false,
+        hayCargaAnteriorIncierta: false,
+      })
+    ).toBeNull();
+  });
+
+  it("el diálogo junta la pregunta y el aviso de trabajo compartido", () => {
+    const texto = textoDialogoCierreExplicitoFotos();
+    expect(texto).toContain(COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA);
+    expect(texto).toContain(COMPLETAR_TRABAJO_CIERRE_EXPLICITO_AVISO_COMPARTIDO);
+    expect(texto).toContain("trabajo compartido");
+  });
+});
 
 describe("puedePedirCierreAutomatico", () => {
   it("cola vacía al recargar, sin selección nueva, no es éxito", () => {
