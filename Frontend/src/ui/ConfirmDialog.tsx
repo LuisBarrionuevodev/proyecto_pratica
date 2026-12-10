@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import type { DialogProps } from "@mui/material/Dialog";
-import type { SxProps, Theme } from "@mui/material/styles";
 import { Box, Typography } from "@mui/material";
 
 import {
   dialogFormActionsRowSx,
+  dialogFormActionsStackOnXsSx,
   formDialogShortContentSx,
 } from "../styles/formDialogStyles";
 import { AppButton } from "./AppButton";
@@ -36,8 +36,8 @@ export type ConfirmDialogProps = {
 
   maxWidth?: DialogProps["maxWidth"];
   fullWidth?: DialogProps["fullWidth"];
-  /** Extra sobre la fila de acciones (p. ej. botones a ancho completo en xs). */
-  actionsSx?: SxProps<Theme>;
+  /** En xs apila las acciones a ancho completo (diálogos con texto largo en móvil). */
+  stackActionsOnXs?: boolean;
 };
 
 /**
@@ -57,7 +57,7 @@ export function ConfirmDialog({
   loading = false,
   maxWidth = "xs",
   fullWidth = true,
-  actionsSx,
+  stackActionsOnXs = false,
 }: ConfirmDialogProps) {
   const resolvedConfirmLabel = confirmLabel ?? (destructive ? "Eliminar" : "Confirmar");
   const blockClose = loading;
@@ -91,7 +91,7 @@ export function ConfirmDialog({
       showCloseButton
       disableEscapeKeyDown={blockClose}
       actions={
-        <Box sx={[dialogFormActionsRowSx, actionsSx]}>
+        <Box sx={stackActionsOnXs ? dialogFormActionsStackOnXsSx : dialogFormActionsRowSx}>
           <AppButton dsVariant="ghost" onClick={handleCloseButton} disabled={loading}>
             {cancelLabel}
           </AppButton>

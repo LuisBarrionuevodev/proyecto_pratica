@@ -3119,11 +3119,7 @@ export function CompletarTrabajoModal({
       confirmLabel="Cerrar pendiente"
       loading={cierreExplicitoLoading}
       maxWidth="sm"
-      actionsSx={{
-        flexDirection: { xs: "column-reverse", sm: "row" },
-        alignItems: { xs: "stretch", sm: "center" },
-        "& > *": { width: { xs: "100%", sm: "auto" } },
-      }}
+      stackActionsOnXs
     >
       <Typography
         variant="body2"

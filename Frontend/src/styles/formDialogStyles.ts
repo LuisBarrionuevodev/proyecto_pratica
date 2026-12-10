@@ -25,6 +25,19 @@ export const dialogFormActionsRowSx: SxProps<Theme> = {
   minWidth: 0,
 };
 
+/** Misma fila, botones a ancho completo y apilados en xs. */
+export const dialogFormActionsStackOnXsSx: SxProps<Theme> = {
+  display: "flex",
+  gap: 1.5,
+  justifyContent: "flex-end",
+  alignItems: { xs: "stretch", sm: "center" },
+  flexWrap: "wrap",
+  width: "100%",
+  minWidth: 0,
+  flexDirection: { xs: "column-reverse", sm: "row" },
+  "& > *": { width: { xs: "100%", sm: "auto" } },
+};
+
 /** Grid responsive habitual en modales de formulario (1 / 2 / 3 columnas). */
 export const dialogFormGridSx: SxProps<Theme> = {
   display: "grid",

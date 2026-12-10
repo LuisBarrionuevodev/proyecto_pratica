@@ -423,7 +423,7 @@ describe("CompletarTrabajoModal", () => {
     expect(src).toContain("textoBurbujaFotosPendientesModal");
     expect(src).toContain("textoDialogoCierreExplicitoFotos");
     expect(src).toContain("completarFotosPendientesBurbujaSx");
-    expect(src).toContain("column-reverse");
+    expect(src).toContain("stackActionsOnXs");
     expect(src).not.toMatch(
       /Las miniaturas son fotos ya guardadas[\s\S]{0,400}COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE/
     );
