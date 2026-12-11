@@ -1,5 +1,6 @@
 import { apiClient } from "./apiClient";
 import type { ItemActaInspeccionWrite } from "../Containers/Actuaciones/utils/inspeccionChecklistSubmit";
+import { normalizeFechasFotosPendientes } from "../Containers/CompletarTrabajos/utils/completarTrabajosFechaQuery";
 
 /** Fila del listado Completar trabajo, alineada al presenter backend. */
 export interface ICompletarTrabajoPendienteRow {
@@ -194,11 +195,19 @@ export interface ICompletarTrabajoDetalleResponse {
   ui_policy: ICompletarTrabajoUiPolicy;
 }
 
-export const getInspectorFotosPendientesCount = async (): Promise<number> => {
-  const { data } = await apiClient.get<{ count: number }>(
+export type InspectorFotosPendientesResumen = {
+  count: number;
+  fechas: string[];
+};
+
+export const getInspectorFotosPendientesCount = async (): Promise<InspectorFotosPendientesResumen> => {
+  const { data } = await apiClient.get<{ count?: number; fechas?: unknown }>(
     "/actuaciones/completar-trabajo/pendientes/fotos-inspector"
   );
-  return data.count ?? 0;
+  return {
+    count: typeof data.count === "number" ? data.count : 0,
+    fechas: normalizeFechasFotosPendientes(data.fechas),
+  };
 };
 
 export const getCompletarTrabajoDetalle = async (

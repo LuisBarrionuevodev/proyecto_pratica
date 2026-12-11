@@ -37,10 +37,10 @@ export type CierreEvidenciasResultado = {
 };
 
 export const COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE =
-  "Las miniaturas son fotos ya guardadas; no hace falta volver a elegirlas. Si recargaste, volvé a seleccionar solo las que no aparecen. No podemos saber cuántas faltaban de tu selección.";
+  "Las fotos que ves ya están guardadas. Podés seleccionar las que quieras agregar.";
 
 export const COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE =
-  "Hay una carga anterior que no se terminó de confirmar. No aparece en las miniaturas. Podés elegir otras fotos; si se guardan te vamos a preguntar si cerrás el pendiente.";
+  "Las fotos que ves ya están guardadas. Hay una carga anterior sin confirmar que no aparece acá. Podés seleccionar otras fotos.";
 
 export const COMPLETAR_TRABAJO_CIERRE_EXPLICITO_PREGUNTA =
   "Las fotos que seleccionaste ahora se guardaron. Hay una carga anterior que no pudimos confirmar. ¿Querés cerrar el pendiente con las fotos que ya están guardadas?";
@@ -55,11 +55,9 @@ export function textoBurbujaFotosPendientesModal(input: {
   mostrarMiniaturas: boolean;
   hayCargaAnteriorIncierta: boolean;
 }): string | null {
-  const partes: string[] = [];
-  if (input.mostrarMiniaturas) partes.push(COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE);
-  if (input.hayCargaAnteriorIncierta) partes.push(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
-  if (partes.length === 0) return null;
-  return partes.join(" ");
+  if (!input.mostrarMiniaturas) return null;
+  if (input.hayCargaAnteriorIncierta) return COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE;
+  return COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE;
 }
 
 /** Pregunta + aviso de trabajo compartido en un solo cuerpo. */

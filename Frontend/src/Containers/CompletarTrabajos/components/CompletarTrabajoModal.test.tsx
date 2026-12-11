@@ -424,6 +424,8 @@ describe("CompletarTrabajoModal", () => {
     expect(src).toContain("textoDialogoCierreExplicitoFotos");
     expect(src).toContain("completarFotosPendientesBurbujaSx");
     expect(src).toContain("stackActionsOnXs");
+    expect(src).toContain("confirmDialogBodyTextSx");
+    expect(src).not.toContain('color: "rgba(255,255,255,0.85)"');
     expect(src).not.toMatch(
       /Las miniaturas son fotos ya guardadas[\s\S]{0,400}COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE/
     );

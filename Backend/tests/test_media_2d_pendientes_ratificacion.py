@@ -32,9 +32,10 @@ from app.domains.media.constants import (
 )
 from app.integrations.media_storage.factory import get_media_storage, reset_media_storage_singleton
 from app.integrations.media_storage.mock_storage import MockMediaStorage
-from app.models import CatalogTipoActuacion, RutaItem, RutaTrabajo
+from app.models import CatalogTipoActuacion, RutaGrupo, RutaGrupoInspector, RutaItem, RutaTrabajo
 from tests.test_completar_trabajo_stab4 import _mk_reinspeccion_oficio_item
-from tests.test_inspector_scope_v1_1_2 import scope_fixture  # noqa: F401
+from tests.helpers.fixture_isolation import fecha_fixture_aislada, uniq_ruta_numero
+from tests.test_inspector_scope_v1_1_2 import _mk_iniciador, scope_fixture  # noqa: F401
 from tests.test_media_storage_v1_1_0 import PDF_BYTES, _create_intent, _simulate_upload_and_complete
 
 PDF_SHA = hashlib.sha256(PDF_BYTES).hexdigest()
@@ -163,7 +164,7 @@ def test_detalle_modo_solo_evidencias(scope_fixture) -> None:
 def test_fotos_inspector_count_endpoint(app, client, scope_fixture) -> None:
     d = scope_fixture
     item: RutaItem = d["item_a"]
-    _publish_scope_item(item, d["act_a"].id)
+    ruta = _publish_scope_item(item, d["act_a"].id)
     item.estado_ruta_item = "FINALIZADO"
     item.evidencias_pendientes_abiertas = True
     db.session.commit()
@@ -173,7 +174,36 @@ def test_fotos_inspector_count_endpoint(app, client, scope_fixture) -> None:
         headers=_auth_headers(d["user_a"].id),
     )
     assert r0.status_code == 200
-    assert int(r0.get_json().get("count", 0)) >= 1
+    body0 = r0.get_json()
+    assert int(body0.get("count", 0)) >= 1
+    fechas0 = body0.get("fechas")
+    assert isinstance(fechas0, list)
+    assert ruta.fecha.isoformat() in fechas0
+    assert all(isinstance(f, str) and len(f) == 10 for f in fechas0)
+
+    r_b = client.get(
+        "/actuaciones/completar-trabajo/pendientes/fotos-inspector",
+        headers=_auth_headers(d["user_b"].id),
+    )
+    assert r_b.status_code == 200
+    assert int(r_b.get_json().get("count", 0)) == 0
+    assert r_b.get_json().get("fechas") == []
+
+    r_admin = client.get(
+        "/actuaciones/completar-trabajo/pendientes/fotos-inspector",
+        headers=_auth_headers(d["admin"].id),
+    )
+    assert r_admin.status_code == 200
+    assert int(r_admin.get_json().get("count", 0)) == 0
+    assert r_admin.get_json().get("fechas") == []
+
+    r_usuario = client.get(
+        "/actuaciones/completar-trabajo/pendientes/fotos-inspector",
+        headers=_auth_headers(d["usuario"].id),
+    )
+    assert r_usuario.status_code == 200
+    assert int(r_usuario.get_json().get("count", 0)) == 0
+    assert r_usuario.get_json().get("fechas") == []
 
     item.fotos_pendientes_cerradas_at = datetime.now(timezone.utc)
     item.evidencias_pendientes_abiertas = False
@@ -185,6 +215,104 @@ def test_fotos_inspector_count_endpoint(app, client, scope_fixture) -> None:
     )
     assert r1.status_code == 200
     assert int(r1.get_json().get("count", 0)) == 0
+    assert r1.get_json().get("fechas") == []
+
+
+def test_fotos_inspector_mismo_dia_una_fecha_y_count_de_trabajos(
+    app, client, scope_fixture
+) -> None:
+    d = scope_fixture
+    item: RutaItem = d["item_a"]
+    ruta = _publish_scope_item(item, d["act_a"].id)
+    item.estado_ruta_item = "FINALIZADO"
+    item.evidencias_pendientes_abiertas = True
+    extra = RutaItem(
+        ruta_trabajo_id=ruta.id,
+        ruta_grupo_id=item.ruta_grupo_id,
+        iniciador_ruta_id=_mk_iniciador(d["admin"].id).id,
+        created_by_user_id=d["admin"].id,
+        actuacion_id=d["act_a"].id,
+        orden_trabajo_id=item.orden_trabajo_id,
+        estado_ruta_item="FINALIZADO",
+        evidencias_pendientes_abiertas=True,
+    )
+    db.session.add(extra)
+    db.session.commit()
+
+    body = client.get(
+        "/actuaciones/completar-trabajo/pendientes/fotos-inspector",
+        headers=_auth_headers(d["user_a"].id),
+    ).get_json()
+    assert int(body["count"]) == 2
+    assert body["fechas"] == [ruta.fecha.isoformat()]
+
+
+def test_fotos_inspector_varias_fechas_incluye_antigua(app, client, scope_fixture) -> None:
+    d = scope_fixture
+    item: RutaItem = d["item_a"]
+    ruta = _publish_scope_item(item, d["act_a"].id)
+    item.estado_ruta_item = "FINALIZADO"
+    item.evidencias_pendientes_abiertas = True
+    fecha_vieja = fecha_fixture_aislada(anio=2020)
+    ruta_vieja = RutaTrabajo(
+        fecha=fecha_vieja,
+        turno="MANIANA",
+        estado_ruta="PUBLICADA",
+        numero=uniq_ruta_numero(),
+        created_by_user_id=d["admin"].id,
+    )
+    db.session.add(ruta_vieja)
+    db.session.flush()
+
+    grupo = RutaGrupo(
+        ruta_trabajo_id=ruta_vieja.id,
+        nombre="G vieja",
+        created_by_user_id=d["admin"].id,
+    )
+    db.session.add(grupo)
+    db.session.flush()
+    db.session.add(
+        RutaGrupoInspector(
+            ruta_grupo_id=grupo.id,
+            inspector_id=d["ins_a"].id,
+            created_by_user_id=d["admin"].id,
+        )
+    )
+    extra = RutaItem(
+        ruta_trabajo_id=ruta_vieja.id,
+        ruta_grupo_id=grupo.id,
+        iniciador_ruta_id=_mk_iniciador(d["admin"].id).id,
+        created_by_user_id=d["admin"].id,
+        actuacion_id=d["act_a"].id,
+        orden_trabajo_id=item.orden_trabajo_id,
+        estado_ruta_item="FINALIZADO",
+        evidencias_pendientes_abiertas=True,
+    )
+    db.session.add(extra)
+    db.session.commit()
+
+    body = client.get(
+        "/actuaciones/completar-trabajo/pendientes/fotos-inspector",
+        headers=_auth_headers(d["user_a"].id),
+    ).get_json()
+    assert int(body["count"]) == 2
+    assert body["fechas"] == sorted([ruta.fecha.isoformat(), fecha_vieja.isoformat()])
+
+
+def test_fotos_inspector_en_proceso_no_entra_en_aviso(app, client, scope_fixture) -> None:
+    d = scope_fixture
+    item: RutaItem = d["item_a"]
+    _publish_scope_item(item, d["act_a"].id)
+    item.estado_ruta_item = "EN_PROCESO"
+    item.evidencias_pendientes_abiertas = True
+    db.session.commit()
+
+    body = client.get(
+        "/actuaciones/completar-trabajo/pendientes/fotos-inspector",
+        headers=_auth_headers(d["user_a"].id),
+    ).get_json()
+    assert int(body["count"]) == 0
+    assert body["fechas"] == []
 
 
 @pytest.mark.parametrize(

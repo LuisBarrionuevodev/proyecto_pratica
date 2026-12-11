@@ -53,23 +53,23 @@ describe("textos de fotos pendientes", () => {
     expect(texto).not.toContain(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
   });
 
-  it("unifica miniaturas y carga anterior en una sola burbuja", () => {
+  it("con carga anterior usa un solo recuadro y no afirma cuántas faltaban", () => {
     const texto = textoBurbujaFotosPendientesModal({
       mostrarMiniaturas: true,
       hayCargaAnteriorIncierta: true,
     });
-    expect(texto).toContain(COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE);
-    expect(texto).toContain(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
-    expect(texto?.startsWith(COMPLETAR_TRABAJO_FOTOS_MINIATURAS_MESSAGE)).toBe(true);
+    expect(texto).toBe(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
+    expect(texto).toContain("carga anterior sin confirmar");
+    expect(texto).not.toContain("cuántas");
   });
 
-  it("con galería cargando, solo el aviso de carga anterior si aplica", () => {
+  it("con galería cargando o en error no usa el recuadro de fotos ya guardadas", () => {
     expect(
       textoBurbujaFotosPendientesModal({
         mostrarMiniaturas: false,
         hayCargaAnteriorIncierta: true,
       })
-    ).toBe(COMPLETAR_TRABAJO_CIERRE_RECHAZADO_PENDING_MESSAGE);
+    ).toBeNull();
     expect(
       textoBurbujaFotosPendientesModal({
         mostrarMiniaturas: false,

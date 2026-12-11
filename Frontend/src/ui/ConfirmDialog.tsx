@@ -7,9 +7,18 @@ import {
   dialogFormActionsStackOnXsSx,
   formDialogShortContentSx,
 } from "../styles/formDialogStyles";
+import { mergeSx } from "../utils/muiSx";
 import { AppButton } from "./AppButton";
 import { AppDialog } from "./AppDialog";
 import { FONT_FAMILY_UI } from "../theme/typography";
+
+/** Cuerpo de confirmación: sigue `palette.text.primary` (claro #18202C, oscuro #FFFFFF). */
+export const confirmDialogBodyTextSx = {
+  color: "text.primary",
+  fontFamily: FONT_FAMILY_UI,
+  fontSize: { xs: "0.8125rem", sm: "0.875rem" },
+  lineHeight: 1.45,
+} as const;
 
 export type ConfirmDialogProps = {
   open: boolean;
@@ -87,7 +96,11 @@ export function ConfirmDialog({
       maxWidth={maxWidth}
       fullWidth={fullWidth}
       contentDividers
-      contentSx={formDialogShortContentSx}
+      contentSx={mergeSx(formDialogShortContentSx, {
+        overflowY: "auto",
+        maxHeight: { xs: "min(52dvh, 400px)", sm: "min(55vh, 480px)" },
+        color: "text.primary",
+      })}
       showCloseButton
       disableEscapeKeyDown={blockClose}
       actions={
@@ -108,7 +121,7 @@ export function ConfirmDialog({
     >
       {children != null ? (
         typeof children === "string" ? (
-          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.85)", fontFamily: FONT_FAMILY_UI }}>
+          <Typography variant="body2" sx={confirmDialogBodyTextSx}>
             {children}
           </Typography>
         ) : (

@@ -11,12 +11,13 @@ import { subscribeInspectorFotosPendientesRefresh } from "../features/media/util
 const POLL_MS = 60_000;
 
 /**
- * Conteo de trabajos con fotos pendientes para el Inspector autenticado.
+ * Conteo y días de trabajos con fotos pendientes para el Inspector autenticado.
  */
 export function useInspectorFotosPendientesCount() {
   const { role } = useAppSession();
   const enabled = role === "relevador";
   const [count, setCount] = useState(0);
+  const [fechas, setFechas] = useState<string[]>([]);
 
   const reload = useCallback(async () => {
     const action = inspectorFotosPendientesReloadAction(
@@ -25,12 +26,14 @@ export function useInspectorFotosPendientesCount() {
     );
     if (action === "reset") {
       setCount(0);
+      setFechas([]);
       return;
     }
     if (action === "skip") return;
     try {
-      const n = await getInspectorFotosPendientesCount();
-      setCount(n);
+      const resumen = await getInspectorFotosPendientesCount();
+      setCount(resumen.count);
+      setFechas(resumen.fechas);
     } catch {
       /* mantener último valor conocido */
     }
@@ -49,5 +52,5 @@ export function useInspectorFotosPendientesCount() {
     };
   }, [enabled, reload]);
 
-  return { count, enabled, reload };
+  return { count, fechas, enabled, reload };
 }

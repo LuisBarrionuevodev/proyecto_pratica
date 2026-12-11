@@ -38,7 +38,11 @@ from app.models import (
     actuaciones_inspector,
 )
 from app.models.turno import TipoTurno
-from tests.helpers.fixture_isolation import uniq_ruta_numero, unique_ot_numero
+from tests.helpers.fixture_isolation import (
+    fecha_ruta_aislada_mismo_anio,
+    uniq_ruta_numero,
+    unique_ot_numero,
+)
 from tests.helpers.service_actor import jwt_request_context
 
 
@@ -131,7 +135,7 @@ def _mk_ruta_items_for_inspectors(
     ini_b: IniciadorRuta,
 ) -> tuple[RutaItem, RutaItem]:
     ruta = RutaTrabajo(
-        fecha=date(2026, 6, 10),
+        fecha=fecha_ruta_aislada_mismo_anio(2026),
         turno="MANIANA",
         estado_ruta="BORRADOR",
         numero=uniq_ruta_numero(),

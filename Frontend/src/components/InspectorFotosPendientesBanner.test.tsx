@@ -26,20 +26,52 @@ function renderBanner() {
 
 describe("InspectorFotosPendientesBanner", () => {
   it("oculta el aviso sin pendientes", () => {
-    vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({ count: 0, enabled: true });
+    vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({
+      count: 0,
+      fechas: [],
+      enabled: true,
+      reload: vi.fn(),
+    });
     expect(renderBanner()).toBe("");
   });
 
-  it("muestra aviso singular y enlace a Completar trabajos", () => {
-    vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({ count: 1, enabled: true });
+  it("sin fechas (API vieja) conserva el enlace habitual", () => {
+    vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({
+      count: 1,
+      fechas: [],
+      enabled: true,
+      reload: vi.fn(),
+    });
     const html = renderBanner();
     expect(html).toContain("Hay un trabajo con fotos pendientes.");
     expect(html).toContain("Ir a Completar trabajos");
     expect(html).toContain("/completarTrabajos");
+    expect(html).not.toContain("Ir al día");
   });
 
-  it("muestra cantidad cuando hay varios trabajos", () => {
-    vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({ count: 2, enabled: true });
-    expect(renderBanner()).toContain("Hay 2 trabajos con fotos pendientes.");
+  it("muestra días tocables una sola vez y el count de trabajos", () => {
+    vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({
+      count: 3,
+      fechas: ["2026-12-03", "2026-12-09"],
+      enabled: true,
+      reload: vi.fn(),
+    });
+    const html = renderBanner();
+    expect(html).toContain("Hay 3 trabajos con fotos pendientes.");
+    expect(html).toContain("Ir al día");
+    expect(html).toContain("03/12/2026");
+    expect(html).toContain("09/12/2026");
+    expect(html).toContain("/completarTrabajos?fecha=2026-12-03");
+    expect(html).toContain("/completarTrabajos?fecha=2026-12-09");
+  });
+
+  it("no se muestra para admin/usuario (enabled false)", () => {
+    vi.mocked(useInspectorFotosPendientesCount).mockReturnValue({
+      count: 2,
+      fechas: ["2026-12-09"],
+      enabled: false,
+      reload: vi.fn(),
+    });
+    expect(renderBanner()).toBe("");
   });
 });

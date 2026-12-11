@@ -90,8 +90,8 @@ export function CompletarTrabajosGridView({ fecha, onVolver }: CompletarTrabajos
           variant="body2"
           sx={{ color: GLASS_COLORS.textMuted, fontFamily: FONT_FAMILY_UI }}
         >
-          No hay trabajos pendientes para el día operativo elegido. Revisá que sea la misma fecha de la ruta (no el día del
-          borrador), que la ruta esté publicada y que queden ítems EN_PROCESO.
+          No hay trabajos pendientes para este día. Si llegaste desde el aviso de fotos, puede que ya se
+          hayan subido o cerrado. No se abre otro trabajo.
         </Typography>
       )}
       {(total > 0 || loading) &&

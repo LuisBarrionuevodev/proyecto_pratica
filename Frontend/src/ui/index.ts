@@ -7,7 +7,7 @@ export {
   type AppDialogProps,
   type AppDialogTone,
 } from "./AppDialog";
-export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
+export { ConfirmDialog, confirmDialogBodyTextSx, type ConfirmDialogProps } from "./ConfirmDialog";
 export {
   ExportDataDialog,
   type ExportDataDialogProps,

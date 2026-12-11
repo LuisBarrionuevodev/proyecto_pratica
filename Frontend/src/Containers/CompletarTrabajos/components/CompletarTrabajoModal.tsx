@@ -190,7 +190,7 @@ import { MediaUploadProgress } from "../../../features/media/components/MediaUpl
 import { MediaUploadSection } from "../../../features/media/components/MediaUploadSection";
 import { MediaUploadPanelErrorBoundary } from "../../../features/media/components/MediaUploadPanelErrorBoundary";
 import { postCerrarEvidenciasConfirmadas, postFinalizarFotosPorAhora } from "../../../api/mediaApi";
-import { ConfirmDialog } from "../../../ui";
+import { ConfirmDialog, confirmDialogBodyTextSx } from "../../../ui";
 import { safeFilesFromFileList } from "../../../features/media/utils/safeFileSelection";
 import type { MediaArchivoListItem, RutaItemArchivosListResponse } from "../../../features/media/mediaTypes";
 
@@ -3121,15 +3121,7 @@ export function CompletarTrabajoModal({
       maxWidth="sm"
       stackActionsOnXs
     >
-      <Typography
-        variant="body2"
-        sx={{
-          color: "rgba(255,255,255,0.85)",
-          fontFamily: FONT_FAMILY_UI,
-          fontSize: { xs: "0.8125rem", sm: "0.875rem" },
-          lineHeight: 1.45,
-        }}
-      >
+      <Typography variant="body2" sx={confirmDialogBodyTextSx}>
         {textoDialogoCierreExplicitoFotos()}
       </Typography>
     </ConfirmDialog>
