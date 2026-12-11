@@ -4,7 +4,6 @@ STAB-8 — catálogo unificado de rubros desde DB.
 
 from __future__ import annotations
 
-import random
 from uuid import uuid4
 
 import pytest
@@ -42,14 +41,12 @@ def test_listar_rubros_respeta_limit(app_ctx) -> None:
         db.session.rollback()
 
 
-def test_catalogos_route_busqueda(client) -> None:
-    suf = f"UniqRub{random.randint(1000, 9999)}"
-    from app import create_app
-
-    app = create_app()
+def test_catalogos_route_busqueda(client, app) -> None:
+    suf = f"Stab8Q{uuid4().hex[:8]}"
     with app.app_context():
+        row = None
         try:
-            _mk_rubro(suf)
+            row = _mk_rubro(suf)
             db.session.commit()
             resp = client.get(f"/catalogos/rubros?q={suf}&limit=10")
             assert resp.status_code == 200
@@ -58,7 +55,9 @@ def test_catalogos_route_busqueda(client) -> None:
             assert any(suf in it["nombre"] for it in data["items"])
             assert all(len(it.keys()) <= 4 for it in data["items"])
         finally:
-            db.session.rollback()
+            if row is not None:
+                db.session.delete(row)
+                db.session.commit()
 
 
 def test_grid_catalogs_rubros_compat(client, auth_headers) -> None:

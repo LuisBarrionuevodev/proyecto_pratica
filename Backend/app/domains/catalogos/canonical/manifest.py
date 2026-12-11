@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-CATALOG_VERSION = "2026-09-20"
+CATALOG_VERSION = "2026-12-11"
 
 EXPECTED_COUNTS = {
-    "rubros": 37,
+    "rubros": 68,
     "relevadores": 10,
     "inspectores": 24,
     "motivos_notificacion": 3,

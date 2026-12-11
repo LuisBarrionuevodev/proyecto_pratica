@@ -50,6 +50,30 @@ CALLES_CANONICAS_CSV = (
 )
 
 
+def _rubros_canonicos_faltantes(session: Session, rubro_index: dict | None = None) -> list[str]:
+    """Nombres canónicos de rubro que no están en DB (identidad ai_ci)."""
+    index = rubro_index if rubro_index is not None else build_rubro_identity_index(session)
+    return [
+        nombre
+        for nombre in RUBROS_CANONICOS
+        if not exists_rubro(session, nombre, index=index)
+    ]
+
+
+def validate_rubros_canonicos(session: Session) -> None:
+    """
+    Comprueba que todos los rubros canónicos existan en DB.
+
+    No exige que la tabla tenga exactamente N filas (pueden existir extras).
+
+    Errores:
+        ValueError si falta alguno.
+    """
+    missing = _rubros_canonicos_faltantes(session)
+    if missing:
+        raise ValueError("Faltan rubros canónicos: " + "; ".join(missing[:30]))
+
+
 def validate_canonical_catalogs(session: Session) -> dict[str, bool]:
     """
     Verifica que cada valor canónico exista en DB.
@@ -64,9 +88,7 @@ def validate_canonical_catalogs(session: Session) -> dict[str, bool]:
     rubro_index = build_rubro_identity_index(session)
     calle_indexes = build_calle_indexes(session)
 
-    for nombre in RUBROS_CANONICOS:
-        if not exists_rubro(session, nombre, index=rubro_index):
-            missing.append(f"rubro:{nombre}")
+    missing.extend(f"rubro:{n}" for n in _rubros_canonicos_faltantes(session, rubro_index))
 
     relevadores_db = session.query(Relevador.nombre).all()
     for nombre in RELEVADORES_CANONICOS:

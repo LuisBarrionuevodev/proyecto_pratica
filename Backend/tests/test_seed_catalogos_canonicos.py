@@ -29,6 +29,59 @@ def test_i_manifest_rubros_count():
     assert len(RUBROS_CANONICOS) == EXPECTED_COUNTS["rubros"]
 
 
+def test_rubros_canonicos_identidades_unicas_y_sangucheria():
+    from collections import Counter
+
+    from app.domains.catalogos.canonical.normalize import normalize_ai_ci_identity
+
+    keys = [normalize_ai_ci_identity(n) for n in RUBROS_CANONICOS]
+    dupes = [k for k, c in Counter(keys).items() if c > 1]
+    assert dupes == []
+    assert sum(1 for n in RUBROS_CANONICOS if n == "Sanguchería") == 1
+    assert "Sandwichería de miga" in RUBROS_CANONICOS
+    assert normalize_ai_ci_identity("Sanguchería") != normalize_ai_ci_identity(
+        "Sandwichería de miga"
+    )
+
+
+def test_rubros_canonicos_incluye_alimenticios_nuevos():
+    nuevos = (
+        "Pizzería",
+        "Hamburguesería",
+        "Lomitería",
+        "Casa de comidas rápidas",
+        "Casa de comidas para llevar",
+        "Servicio de catering",
+        "Salón de fiestas con servicio gastronómico",
+        "Puesto de comida / food truck",
+        "Sandwichería de miga",
+        "Pastelería / repostería",
+        "Golosinería",
+        "Fábrica de pastas",
+        "Venta de pastas",
+        "Elaboración de productos regionales",
+        "Elaboración de salsas y conservas",
+        "Fábrica de hielo",
+        "Elaboración de productos sin gluten",
+        "Quesería",
+        "Lácteos",
+        "Venta de frutos secos",
+        "Venta de especias y condimentos",
+        "Venta de productos congelados",
+        "Pescados y mariscos",
+        "Venta de productos regionales",
+        "Venta de productos a granel",
+        "Depósito de alimentos",
+        "Distribuidora de bebidas",
+        "Comedor escolar",
+        "Comedor institucional",
+        "Cocina de hotel",
+        "Cocina de sanatorio u hospital",
+    )
+    for nombre in nuevos:
+        assert nombre in RUBROS_CANONICOS
+
+
 def test_rubros_canonicos_incluye_v1_1_ux(app):
     nuevos = (
         "Hotel",
