@@ -158,6 +158,8 @@ def test_ready_not_deleted_by_cleanup(app, client, app_ctx, scope_fixture) -> No
     arch = Archivo.query.get(data["archivo_id"])
     arch.created_at = datetime.utcnow() - timedelta(hours=48)
     db.session.commit()
-    result = cleanup_pending_media(older_than_hours=24)
+    result = cleanup_pending_media(
+        older_than_hours=24, archivo_ids=[int(data["archivo_id"])]
+    )
     assert result.processed == 0
     assert Archivo.query.get(data["archivo_id"]).status == "READY"

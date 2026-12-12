@@ -6,6 +6,7 @@ import {
   countUploadableQueueItems,
   manualMediaSavePrimaryLabel,
   runManualMediaSave,
+  shouldCloseInspectorFotosModalAfterSave,
 } from "./actuacionManualMediaSave";
 
 function pendingItem(id: string): MediaQueuedFile {
@@ -76,6 +77,33 @@ describe("actuacionManualMediaSave", () => {
     });
     expect(result.outcome).toBe("success");
     expect(result.refreshFailed).toBe(true);
+  });
+
+  it("complete exitoso no se considera fallido si después falla la recarga de la galería", async () => {
+    let items: MediaQueuedFile[] = [pendingItem("a")];
+    const uploadAll = vi.fn(async () => {
+      items = [{ ...pendingItem("a"), phase: "ready", archivoId: 42 }];
+    });
+    const feedbackError = vi.fn();
+    const result = await runManualMediaSave({
+      rutaItemId: 4,
+      uploadAll,
+      getQueueItems: () => items,
+      clearUploadedFromQueue: () => {
+        items = [];
+      },
+      reloadServer: vi.fn(async () => {
+        throw new Error("gallery GET failed");
+      }),
+    });
+    expect(uploadAll).toHaveBeenCalledTimes(1);
+    expect(result.outcome).toBe("success");
+    expect(result.refreshFailed).toBe(true);
+    expect(shouldCloseInspectorFotosModalAfterSave(result.outcome)).toBe(true);
+    if (result.outcome === "partial") {
+      feedbackError("Algunas fotos no se guardaron.");
+    }
+    expect(feedbackError).not.toHaveBeenCalled();
   });
 
   it("fallo parcial no limpia cola", async () => {

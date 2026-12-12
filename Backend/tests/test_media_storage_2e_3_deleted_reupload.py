@@ -92,7 +92,7 @@ def test_cleanup_pending_libera_sha_y_permite_nueva_carga(app, client, app_ctx, 
     arch = Archivo.query.get(old_id)
     arch.created_at = datetime.utcnow() - timedelta(hours=48)
     db.session.commit()
-    cleanup_pending_media(older_than_hours=24)
+    cleanup_pending_media(older_than_hours=24, archivo_ids=[old_id])
     assert Archivo.query.get(old_id).status == "DELETED"
     with app.test_client() as client:
         retry = _create_intent(client, d["item_a"].id, d["user_a"].id)

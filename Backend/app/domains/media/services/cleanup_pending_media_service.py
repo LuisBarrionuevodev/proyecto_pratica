@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from app.database import db
@@ -17,12 +18,18 @@ from app.domains.media.utils.ruta_item_archivo_idempotency import (
 )
 
 
-def cleanup_pending_media(*, older_than_hours: int = 24) -> CleanupPendingMediaResult:
+def cleanup_pending_media(
+    *,
+    older_than_hours: int = 24,
+    archivo_ids: Sequence[int] | None = None,
+) -> CleanupPendingMediaResult:
     """
     Borra objetos huérfanos y marca registros como DELETED.
 
     Parámetros:
         older_than_hours: antigüedad mínima en horas (default 24).
+        archivo_ids: si se indica, solo esos ids (siguen aplicando PENDING, deleted_at
+            y el cutoff). El cron de producción no pasa este argumento.
 
     Retorno:
         CleanupPendingMediaResult (procesados, errores de storage, omitidos).
@@ -31,15 +38,19 @@ def cleanup_pending_media(*, older_than_hours: int = 24) -> CleanupPendingMediaR
         Ninguno; continúa el lote ante fallos puntuales de delete en bucket.
     """
     cutoff = datetime.utcnow() - timedelta(hours=int(older_than_hours))
-    rows = (
-        Archivo.query.filter(
-            Archivo.status == "PENDING",
-            Archivo.deleted_at.is_(None),
-            Archivo.created_at < cutoff,
-        )
-        .order_by(Archivo.id.asc())
-        .all()
+    query = Archivo.query.filter(
+        Archivo.status == "PENDING",
+        Archivo.deleted_at.is_(None),
+        Archivo.created_at < cutoff,
     )
+    if archivo_ids is not None:
+        ids = [int(x) for x in archivo_ids]
+        if not ids:
+            result = CleanupPendingMediaResult(processed=0, storage_delete_errors=0)
+            log_cleanup_pending_batch(processed=0, storage_delete_errors=0)
+            return result
+        query = query.filter(Archivo.id.in_(ids))
+    rows = query.order_by(Archivo.id.asc()).all()
     if not rows:
         result = CleanupPendingMediaResult(processed=0, storage_delete_errors=0)
         log_cleanup_pending_batch(processed=0, storage_delete_errors=0)
